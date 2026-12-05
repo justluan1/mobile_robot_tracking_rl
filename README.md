@@ -134,7 +134,7 @@ flowchart LR
 
 ### Step 1: Installation
 ```bash
-git clone https://github.com/<your-org>/mobile_robot_tracking_rl.git
+git clone https://github.com/justluan1/mobile_robot_tracking_rl.git
 cd mobile_robot_tracking_rl
 conda create -n rl_control python=3.11 -y
 conda activate rl_control
