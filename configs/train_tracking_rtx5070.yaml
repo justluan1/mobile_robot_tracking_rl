@@ -1,0 +1,610 @@
+# Hardware & 3-Stage Curriculum PPO Config (2.5M -> 10.0M timesteps)
+# Workstation: Lenovo Legion R7000P | Ryzen 9 8945HX | RTX 5070 Laptop 8GB VRAM
+project_name: mobile_robot_tracking_rl
+output_root: D:/02_Projects/Control_RL/03_datasets_weights/mobile_robot_tracking_rl
+repo_models_dir: D:/02_Projects/Control_RL/02_projects/mobile_robot_tracking_rl/models
+
+environment:
+  arena_half_size_m: 0.50
+  dt_outer: 0.05                # 20 Hz PC RL outer loop
+  dt_inner: 0.02                # 50 Hz ESP32 wheel PID loop
+  dt_substep: 0.01              # 100 Hz sub-integration
+  max_episode_steps: 400        # 20.0 s
+  cam_fps: 30.0
+  cam_delay_range_s: [0.025, 0.065]
+  load_kg_range: [0.0, 0.8]
+  motor_deadzone_pwm: [0.0, 8.0]
+  asym_gain_range: [-0.08, 0.08]
+  batt_factor_range: [0.85, 1.00]
+  rf_drop_range: [0.03, 0.08]
+  cam_drop_range: [0.02, 0.05]
+  ang_spike_prob: 0.015
+
+ppo_base:
+  device: cuda
+  n_envs: 48
+  num_workers: 16
+  n_steps: 512                  # 24,576 transitions / rollout
+  batch_size: 1024
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  vf_coef: 0.5
+  max_grad_norm: 0.5
+  seed: 42
+  pi_arch: [256, 256]
+  vf_arch: [256, 256]
+  activation: tanh
+
+curriculum:
+  stage1:
+    name: stage1_residual_sync
+    start_steps: 2500000
+    target_steps: 5000000       # +2.5M
+    v_nom_range: [0.12, 0.26]
+    traj_weights: [0.25, 0.25, 0.25, 0.25]
+    slip_depth_range: [0.0, 0.08]
+    recovery_prob: 0.15
+    lr_start: 1.5e-4
+    lr_end: 8.0e-5
+    ent_coef: 0.0015
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.0
+      w_micro: 3.5
+      w_cte: 2.5
+      w_theta: 1.0
+      w_smooth: 0.45
+      w_jerk: 0.30
+
+  stage2:
+    name: stage2_highspeed_butterfly
+    start_steps: 5000000
+    target_steps: 8000000       # +3.0M
+    v_nom_range: [0.15, 0.38]
+    traj_weights: [0.10, 0.25, 0.30, 0.35]  # circle, eight, rose3, butterfly
+    slip_depth_range: [0.0, 0.12]
+    recovery_prob: 0.15
+    lr_start: 8.0e-5
+    lr_end: 3.0e-5
+    ent_coef: 0.0010
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.2
+      w_micro: 4.0
+      w_cte: 2.8
+      w_theta: 1.2
+      w_smooth: 0.55
+      w_jerk: 0.35
+
+  stage3:
+    name: stage3_sub1cm_polish
+    start_steps: 8000000
+    target_steps: 10000000      # +2.0M
+    v_nom_range: [0.15, 0.36]
+    traj_weights: [0.15, 0.25, 0.30, 0.30]
+    slip_depth_range: [0.0, 0.12]
+    recovery_prob: 0.10
+    lr_start: 3.0e-5
+    lr_end: 1.0e-5
+    ent_coef: 0.0005
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.5
+      w_micro: 5.0
+      w_cte: 3.5
+      w_theta: 1.4
+      w_smooth: 0.80
+      w_jerk: 0.50
+
+  stage4:
+    name: stage4_visual_imperfections
+    start_steps: 10000000
+    target_steps: 14500000      # +4.5M
+    v_nom_range: [0.15, 0.37]
+    traj_weights: [0.10, 0.25, 0.20, 0.45]  # circle, eight, rose3, butterfly
+    slip_depth_range: [0.0, 0.12]
+    recovery_prob: 0.12
+    lr_start: 3.5e-5
+    lr_end: 1.5e-5
+    ent_coef: 0.0005
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.6
+      w_micro: 5.5
+      w_cte: 3.8
+      w_theta: 1.5
+      w_smooth: 0.85
+      w_jerk: 0.55
+      fine_smooth_boost: 1.25
+
+  stage5:
+    name: stage5_sub1cm_ultra_smooth
+    start_steps: 14500000
+    target_steps: 18000000      # +3.5M
+    v_nom_range: [0.15, 0.36]
+    traj_weights: [0.10, 0.25, 0.20, 0.45]  # circle, eight, rose3, butterfly
+    slip_depth_range: [0.0, 0.12]
+    recovery_prob: 0.10
+    lr_start: 1.5e-5
+    lr_end: 3.0e-6
+    ent_coef: 0.0003
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 6.2
+      w_cte: 4.2
+      w_theta: 1.6
+      w_smooth: 1.25
+      w_jerk: 0.85
+      fine_smooth_boost: 1.65
+
+  stage_a:
+    name: stage_a_backstepping_cbf_22.5M
+    stage_tag: 22.5M
+    start_steps: 18000000
+    target_steps: 22500000      # +4.5M
+    v_nom_range: [0.15, 0.36]
+    # [circle 25%, eight 20%, rose3 10%, butterfly 40%, rounded_rect 5%]
+    traj_weights: [0.25, 0.20, 0.10, 0.40, 0.05]
+    slip_depth_range: [0.0, 0.10]
+    recovery_prob: 0.10
+    actor_freeze_until: 18150000
+    actor_freeze_lr: 1.0e-5
+    alpha_bs_start: 0.30
+    alpha_bs_end: 1.00
+    alpha_bs_end_steps: 18300000
+    lr_start: 2.8e-5
+    lr_end: 1.4e-5
+    ent_coef: 0.0004
+    cam_delay_range_s: [0.04, 0.04]
+    asym_gain_range: [-0.03, 0.03]
+    batt_factor_range: [0.94, 1.00]
+    rf_drop_range: [0.0, 0.02]
+    cam_drop_range: [0.0, 0.02]
+    ang_spike_prob: 0.0
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 6.2
+      w_prec_pos: 3.8
+      w_prec_head: 1.4
+      w_cte: 4.2
+      w_theta: 1.6
+      w_smooth: 1.15
+      w_jerk: 0.80
+      fine_smooth_boost: 1.50
+      fine_thresh_m: 0.015
+
+  stage_b:
+    name: stage_b_full_defects_26.5M
+    stage_tag: 26.5M
+    start_steps: 22500000
+    target_steps: 26500000      # +4.0M
+    v_nom_range: [0.15, 0.36]
+    traj_weights: [0.25, 0.20, 0.10, 0.40, 0.05]
+    slip_depth_range: [0.0, 0.12]
+    recovery_prob: 0.12
+    lr_start: 1.4e-5
+    lr_end: 6.0e-6
+    ent_coef: 0.0003
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.018
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 6.5
+      w_prec_pos: 4.2
+      w_prec_head: 1.5
+      w_cte: 4.4
+      w_theta: 1.7
+      w_smooth: 1.25
+      w_jerk: 0.85
+      fine_smooth_boost: 1.65
+      fine_thresh_m: 0.012
+
+  stage_c:
+    name: stage_c_sub5mm_ultra_smooth_30M
+    stage_tag: 30M
+    start_steps: 26500000
+    target_steps: 30000000      # +3.5M
+    v_nom_range: [0.15, 0.36]
+    traj_weights: [0.25, 0.20, 0.10, 0.40, 0.05]
+    slip_depth_range: [0.0, 0.12]
+    recovery_prob: 0.10
+    lr_start: 6.0e-6
+    lr_end: 1.5e-6
+    ent_coef: 0.0002
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.015
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 6.8
+      w_prec_pos: 4.8
+      w_prec_head: 1.7
+      w_cte: 4.6
+      w_theta: 1.8
+      w_smooth: 1.50
+      w_jerk: 1.05
+      fine_smooth_boost: 2.10
+      fine_thresh_m: 0.008
+
+  stage_40_1:
+    name: stage_40_1_blackout_slip_hardening_35.5M
+    stage_tag: 35.5M
+    start_steps: 30000000
+    target_steps: 35500000      # +5.5M
+    v_nom_range: [0.15, 0.36]
+    # Butterfly 35%, Circle 20%, Eight 15%, Rounded_Rect 15%, Rose3 10%, Lissajous 5%
+    traj_weights: [0.20, 0.15, 0.10, 0.35, 0.15, 0.05]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.06]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.12
+    eval_freq: 500000
+    lr_start: 3.5e-5
+    lr_end: 1.2e-5
+    ent_coef: 0.0008
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.018
+    cam_blackout_prob: 0.03
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 6.8
+      w_prec_pos: 5.2
+      w_prec_head: 1.8
+      w_cte: 4.8
+      w_theta: 1.8
+      w_smooth: 1.45
+      w_jerk: 1.05
+      fine_smooth_boost: 1.85
+      fine_thresh_m: 0.010
+
+  stage_40_2:
+    name: stage_40_2_sub7mm_ultra_smooth_40M
+    stage_tag: 40M
+    start_steps: 35500000
+    target_steps: 40000000      # +4.5M
+    v_nom_range: [0.15, 0.36]
+    traj_weights: [0.20, 0.15, 0.10, 0.35, 0.15, 0.05]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.05]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.10
+    eval_freq: 500000
+    lr_start: 1.2e-5
+    lr_end: 3.0e-6
+    ent_coef: 0.0003
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.015
+    cam_blackout_prob: 0.02
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.0
+      w_prec_pos: 5.4
+      w_prec_head: 1.9
+      w_cte: 4.8
+      w_theta: 1.8
+      w_smooth: 2.25
+      w_jerk: 1.65
+      fine_smooth_boost: 2.60
+      fine_thresh_m: 0.009
+
+  stage_omega_1:
+    name: stage_omega_1_mpcc_asymmetric_gsde_43.5M
+    stage_tag: 43.5M
+    start_steps: 40000000
+    target_steps: 43500000      # +3.5M (0.40M Critic Warm-Up + 3.10M MPCC Anti-Bulge gSDE)
+    v_nom_range: [0.15, 0.36]
+    # Circle 20%, Eight 15%, Rose3 5%, Butterfly 35%, Rounded_Rect 25%
+    traj_weights: [0.20, 0.15, 0.05, 0.35, 0.25]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.05]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.08
+    eval_freq: 250000
+    actor_freeze_until: 40300000
+    actor_freeze_lr: 1.5e-5
+    lr_start: 1.0e-5
+    lr_end: 3.5e-6
+    ent_coef: 0.00004
+    use_sde: true
+    sde_sample_freq: 4
+    use_lagrange: true
+    du_gate: 0.078
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.015
+    cam_blackout_prob: 0.008
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.2
+      w_prec_pos: 5.8
+      w_prec_head: 2.0
+      w_cte: 5.2
+      w_theta: 1.9
+      w_smooth: 2.25
+      w_jerk: 1.65
+      fine_smooth_boost: 2.50
+      fine_thresh_m: 0.009
+      w_bulge: 0.8
+      w_peak_cte: 2.5
+
+  stage_omega_2:
+    name: stage_omega_2_lagrange_smooth_46M
+    stage_tag: 46M
+    start_steps: 43500000
+    target_steps: 46000000      # +2.5M
+    v_nom_range: [0.15, 0.36]
+    traj_weights: [0.20, 0.15, 0.05, 0.35, 0.25]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.05]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.06
+    eval_freq: 250000
+    lr_start: 3.5e-6
+    lr_end: 1.0e-6
+    ent_coef: 0.00002
+    use_sde: true
+    sde_sample_freq: 4
+    use_lagrange: true
+    du_gate: 0.078
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.012
+    cam_blackout_prob: 0.006
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+
+  stage_omega_50m:
+    name: stage_omega_50m_highspeed_corner_50M
+    stage_tag: 50M
+    start_steps: 46000000
+    target_steps: 50000000      # +4.0M single-pass high-speed corner fine-tune
+    v_nom_range: [0.26, 0.36]
+    # 60% sharp-corner trajectories (Rose3 15%, Butterfly 25%, Rounded_Rect 20%) + Circle 20% + Eight 20%
+    traj_weights: [0.20, 0.20, 0.15, 0.25, 0.20]
+    slip_depth_range: [0.0, 0.10]
+    lat_slip_coeff_range: [0.0, 0.04]
+    motor_lag_range_s: [0.04, 0.09]
+    recovery_prob: 0.05
+    eval_freq: 250000
+    lr_schedule: cosine
+    lr_start: 1.5e-5
+    lr_end: 2.0e-6
+    ent_coef: 0.00003
+    use_sde: true
+    sde_sample_freq: 4
+    use_lagrange: false
+    du_gate: 0.075
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.060]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.02, 0.06]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.012
+    cam_blackout_prob: 0.008
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+
+  stage_omega_54m:
+    name: stage_omega_54m_timewarp_corner_54M
+    stage_tag: 54M
+    start_steps: 50000000
+    target_steps: 54000000      # +4.0M single-pass time-warped reference clock fine-tune
+    v_nom_range: [0.26, 0.36]
+    traj_weights: [0.20, 0.20, 0.15, 0.25, 0.20]
+    slip_depth_range: [0.0, 0.10]
+    lat_slip_coeff_range: [0.0, 0.04]
+    motor_lag_range_s: [0.04, 0.09]
+    recovery_prob: 0.05
+    eval_freq: 250000
+    lr_schedule: cosine
+    lr_start: 1.0e-5
+    lr_end: 1.5e-6
+    ent_coef: 0.00003
+    use_sde: true
+    sde_sample_freq: 4
+    use_lagrange: false
+    du_gate: 0.075
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.060]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.02, 0.06]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.012
+    cam_blackout_prob: 0.008
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+
+  stage_omega_60m:
+    name: stage_omega_60m_sub5mm_polish_60M
+    stage_tag: 60M
+    start_steps: 54000000
+    target_steps: 60000000      # +6.0M single-pass sub-5mm micro-polish
+    v_nom_range: [0.26, 0.36]
+    # 90% on Eight (25%), Rounded_Rect (25%), Butterfly (25%), Rose3 (15%) + Circle (10%)
+    traj_weights: [0.10, 0.25, 0.15, 0.25, 0.25]
+    slip_depth_range: [0.0, 0.10]
+    lat_slip_coeff_range: [0.0, 0.04]
+    motor_lag_range_s: [0.04, 0.09]
+    recovery_prob: 0.05
+    eval_freq: 250000
+    lr_schedule: cosine
+    lr_start: 6.0e-6
+    lr_end: 1.0e-6
+    ent_coef: 0.00002
+    use_sde: true
+    sde_sample_freq: 4
+    log_std_init: -5.6
+    use_lagrange: false
+    du_gate: 0.070
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.060]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.02, 0.06]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.012
+    cam_blackout_prob: 0.008
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+
+  stage_mega_70m:
+    name: stage_mega_70m_procedural_6families_70M
+    stage_tag: 70M
+    start_steps: 60000000
+    target_steps: 70000000      # +10.0M procedural 6-family generalization mega-train
+    v_nom_range: [0.16, 0.36]
+    # 30% standard 5 (0.06 each) + 70% procedural 6 (~0.1167 each)
+    traj_weights: [0.06, 0.06, 0.06, 0.06, 0.06, 0.1167, 0.1167, 0.1167, 0.1167, 0.1166, 0.1166]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.05]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.08
+    save_freq: 2000000
+    eval_freq: 500000
+    lr_schedule: cosine
+    lr_start: 8.0e-6
+    lr_end: 2.0e-6
+    ent_coef: 0.00003
+    use_sde: true
+    sde_sample_freq: 4
+    log_std_init: -5.4
+    use_lagrange: false
+    du_gate: 0.080
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.015
+    cam_blackout_prob: 0.015
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+
+  stage_polish_74m:
+    name: stage_polish_74m_anti_jump_chicane_smooth_74M
+    stage_tag: 74M
+    start_steps: 70000000
+    target_steps: 74000000      # +4.0M final surgical fix & smoothness polish
+    v_nom_range: [0.22, 0.36]
+    # 35% standard (Circle 10%, Eight 5%, Rose3 8%, Butterfly 8%, Rounded_Rect 4%) + 65% procedural (2x Clothoid & Chicane)
+    traj_weights: [0.10, 0.05, 0.08, 0.08, 0.04, 0.075, 0.075, 0.175, 0.175, 0.075, 0.075]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.05]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.06
+    save_freq: 1000000
+    eval_freq: 250000
+    lr_schedule: cosine
+    lr_start: 3.0e-6
+    lr_end: 8.0e-7
+    ent_coef: 0.00002
+    use_sde: true
+    sde_sample_freq: 4
+    log_std_init: -5.8
+    use_lagrange: false
+    du_gate: 0.072
+    max_cte_gate: 2.5
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.018
+    cam_blackout_prob: 0.025
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009

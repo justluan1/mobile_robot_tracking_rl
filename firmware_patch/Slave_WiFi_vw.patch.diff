@@ -1,0 +1,100 @@
+--- a/esp/Slave_WiFi/Slave_WiFi.ino
++++ b/esp/Slave_WiFi/Slave_WiFi.ino
+@@ -104,6 +104,7 @@
+ struct CmdPacket { bool stop, startCircle, startEight, startPaint, endPaint, useCam, camStarted; uint8_t ctrlType; };
+ struct CamPacket { float x, y, phi; };
+ struct __attribute__((packed)) CamWire   { int16_t x, y, phi; };
+ struct __attribute__((packed)) PaintWire { int16_t x, y; };
++struct __attribute__((packed)) VwPacket  { float v, w; };
+ 
+ // ID 6 (50Hz): 30 byte
+@@ -491,6 +492,10 @@
+ volatile long gEncR=0, gEncL=0;
+ bool gRunning = false;
++static VwPacket gVw = {0.0f, 0.0f};
++static bool     gVwActive = false;
++static uint32_t gLastVwMs = 0;
++static const uint32_t VW_WATCHDOG_MS = 300; // Watchdog an toàn 300ms
+ 
+@@ -658,6 +663,24 @@
+             }
+             break;
+         }
++        case 8: {
++            if (gCmd.stop) break;
++            VwPacket vw;
++            memcpy(&vw, f.data, sizeof(vw));
++            if (isfinite(vw.v) && isfinite(vw.w)) {
++                gVw.v = constrain(vw.v, -V_CMD_MAX, V_CMD_MAX);
++                gVw.w = constrain(vw.w, -W_CMD_MAX, W_CMD_MAX);
++                if (!gVwActive) {
++                    gRightPid.reset(); gLeftPid.reset();
++                    velTime.previous = millis() / 1000.0;
++                    gLastEncMicros = 0;
++                }
++                gVwActive = true;
++                gRunning = true;
++                gLastVwMs = millis();
++                gLastCmdMs = gLastVwMs;
++            }
++            break;
++        }
+     }
+ }
+@@ -699,6 +722,12 @@
+     if (cmd == "STOP") {
++        gVw.v = 0.0f; gVw.w = 0.0f; gVwActive = false;
+         doStop();
+         return;
+     }
++    else if (cmd == "STARTVW") {
++        gCmd.stop = false; gCmd.startCircle = false; gCmd.startEight = false; gCmd.startPaint = false;
++        gVw.v = 0.0f; gVw.w = 0.0f; gVwActive = true; gRunning = true;
++        gLastVwMs = millis();
++    }
+     else if (cmd == "STARTCIRCLE") {
+@@ -765,6 +794,16 @@
+     else if (cmd.startsWith("Xd:")) {
+         float px = parseField(cmd, "Xd:"), py = parseField(cmd, "Yd:");
+         paintAdd(px, py);
+     }
++    else if (cmd.startsWith("v:")) {
++        float v = 0.0f, w = 0.0f;
++        if (!gCmd.stop && kvFloat(cmd.c_str(), "v:", v) && kvFloat(cmd.c_str(), "w:", w)) {
++            VwPacket vw = { constrain(v, -V_CMD_MAX, V_CMD_MAX), constrain(w, -W_CMD_MAX, W_CMD_MAX) };
++            NetFrame f = {8, {0}};
++            memcpy(f.data, &vw, sizeof(vw));
++            handleNetFrame(f);
++        }
++    }
+ }
+ 
+@@ -845,6 +884,15 @@
+         return;
+     }
+ 
++    if (gVwActive && (millis() - gLastVwMs > VW_WATCHDOG_MS)) {
++        gVw.v = 0.0f; gVw.w = 0.0f; gVwActive = false; gRunning = false;
++        motorsStop();
++        vRightTraj = 0; vLeftTraj = 0; gFilteredV = 0; gFilteredW = 0;
++        return;
++    }
++
+     if (gCmd.useCam && gRunning && (millis() - gLastCmdMs > 600)) {
+@@ -878,6 +926,10 @@
+             }
+         }
++        else if (gVwActive) {
++            v_cmd_raw = gVw.v;
++            w_cmd_raw = gVw.w;
++        }
+         else if (gCmd.startCircle || gCmd.startEight || gCmd.startPaint) {
+@@ -893,7 +945,7 @@
+             }
+         }
+ 
+-        if ((bypassFilter || gCmd.useCam) && !gAligning) {
++        if ((bypassFilter || gCmd.useCam) && !gAligning && !gVwActive) {
+             gFilteredV = v_cmd_raw; gFilteredW = w_cmd_raw;
+         } else {
+             slewRateAndEMA(v_cmd_raw, w_cmd_raw, dt, gFilteredV, gFilteredW);

@@ -1,0 +1,71 @@
+--- a/esp/Master_RF1/Master_RF1.ino
++++ b/esp/Master_RF1/Master_RF1.ino
+@@ -16,6 +16,7 @@
+ // NHÓM 1: THỜI GIAN THỰC & ĐỘ TRỄ CAO (Giữ riêng biệt, payload nhỏ nhất)
+ struct CmdPacket   { bool stop, startCircle, startEight, startPaint, endPaint, useCam, camStarted; uint8_t ctrlType; }; // ID 1: Lệnh trạng thái/khẩn cấp
+ struct __attribute__((packed)) CamWire { int16_t x, y, phi; };       // ID 7: x,y [0.01 cm], phi [1e-4 rad] (6 byte, trước 12)
+ struct __attribute__((packed)) PaintWire { int16_t x, y; };          // ID 5: điểm vẽ [0.01 cm] (4 byte, trước 16)
++struct __attribute__((packed)) VwPacket  { float v, w; };            // ID 8: setpoint PC (cm/s, rad/s)
+ // ID 6: Phản hồi từ Slave lên Master (50Hz), nén đúng 30 byte bộ đệm RF
+ static const int16_t REF_INVALID = INT16_MIN;
+@@ -61,6 +62,7 @@
+ static_assert(sizeof(PaintWire)      <= 30, "PaintWire overflows");
+ static_assert(sizeof(FeedPacket)     == 30, "FeedPacket size must be 30 bytes");
+ static_assert(sizeof(CamWire)        <= 30, "CamWire overflows");
+ static_assert(sizeof(CfgPacket)      <= 30, "CfgPacket overflows");
++static_assert(sizeof(VwPacket)       <= 30, "VwPacket overflows");
+ 
+@@ -83,6 +85,7 @@
+ FeedPacket     gFeed     = {};
+ 
+ float gLastCamX = 0, gLastCamY = 0, gLastCamPhi = 0; // Lưu tư thế camera lần trước để lọc gói trùng lặp
++static bool gExtVwMode = false;
+ static bool gListening = false;
+ 
+@@ -185,6 +188,12 @@
+     else if (cmd == "PAINT")       { gCmd.endPaint = true;  gCmd.stop = false; gCmd.startPaint = false; }    // Vào chế độ thu thập điểm vẽ
+     else if (cmd == "ENDPAINT")    { gCmd.endPaint = false; }                                                 // Kết thúc thu thập điểm vẽ
++    else if (cmd == "STARTVW") {
++        gExtVwMode = true;
++        gCmd.stop = false; gCmd.startCircle = false; gCmd.startEight = false; gCmd.startPaint = false;
++        for (int i = 0; i < 3; i++) { sendRF(1, &gCmd, sizeof(gCmd)); delay(3); }
++        return;
++    }
+     else if (cmd == "STOP") {
++        gExtVwMode = false;
+         gCmd = {true, false, false, false, false, gCmd.useCam, false, gCmd.ctrlType}; // Dung toan bo chuyen dong, camStarted = false
+         gLastCamX = NAN; gLastCamY = NAN; gLastCamPhi = NAN; // Xoa cache tu the camera
+         for (int i = 0; i < 5; i++) { sendRF(1, &gCmd, sizeof(gCmd)); delay(3); }
+@@ -294,6 +303,18 @@
+     sendRF(7, &cw, sizeof(cw));
+ }
+ 
++// Nhận setpoint vận tốc trực tiếp từ PC/RL: "v:<cm/s>,w:<rad/s>" -> RF ID 8
++static void handleVwFast(const char* l) {
++    if (gCmd.stop || !gExtVwMode) return;
++    float v = 0.0f, w = 0.0f;
++    if (!kvFloat(l, "v:", v) || !kvFloat(l, "w:", w)) return;
++    VwPacket vw;
++    vw.v = constrain(v, -50.0f, 50.0f);
++    vw.w = constrain(w, -3.0f, 3.0f);
++    sendRF(8, &vw, sizeof(vw));
++}
++
+ // Vòng lặp đồng bộ lại thông số PID/quỹ đạo với MATLAB khi mở lại giao diện (lệnh OPEN)
+@@ -332,7 +353,7 @@
+     line.trim();
+     if (line.isEmpty()) return;
+     if      (line.startsWith("Xd:")) handlePaintPoint(line);  // Điểm vẽ tay
+-    else if (line.startsWith("v:"))  return;                  // (v,w) từ MATLAB: Slave tự điều khiển, bỏ qua
++    else if (line.startsWith("v:"))  handleVwFast(line.c_str()); // Forward (v,w) tới Slave (ID 8) khi STARTVW đang bật
+     else if (line.startsWith("r:"))  handleParamUpdate(line); // Cập nhật thông số quỹ đạo/PID
+     else if (line.startsWith("GAIN:") || line.startsWith("kx:")) handleGainUpdate(line); // Hệ số bám quỹ đạo ngoài
+     else if (line.startsWith("ADAPT:")) handleAdaptUpdate(line); // Tham số PID thích nghi
+@@ -350,6 +371,7 @@
+         if (c == '\n') {
+             gLineBuf[gLineLen] = 0;
+             if (gLineLen >= 3 && gLineBuf[0] == 'x' && gLineBuf[1] == 'C' && gLineBuf[2] == ':') handleCamPoseFast(gLineBuf);
++            else if (gLineLen >= 2 && gLineBuf[0] == 'v' && gLineBuf[1] == ':') handleVwFast(gLineBuf);
+             else if (gLineLen > 0) dispatchLine(String(gLineBuf));
+             gLineLen = 0;
+         } else if (c != '\r') {

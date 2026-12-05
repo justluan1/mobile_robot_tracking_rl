@@ -1,0 +1,106 @@
+--- a/esp/Slave_RF/Slave_RF.ino
++++ b/esp/Slave_RF/Slave_RF.ino
+@@ -103,7 +103,7 @@
+ struct CmdPacket   { bool stop, startCircle, startEight, startPaint, endPaint, useCam, camStarted; uint8_t ctrlType; };
+ extern CmdPacket   gCmd;
+ struct CamPacket   { float x, y, phi; };          // trạng thái nội bộ (float)
+-struct VwPacket    { float v, w; };
++struct __attribute__((packed)) VwPacket { float v, w; }; // ID 8: setpoint trực tiếp từ PC/RL (cm/s, rad/s)
+ // ---- Gói trên sóng RF (nén int16, mọi gói <= 30 byte) ----
+ struct __attribute__((packed)) CamWire   { int16_t x, y, phi; };   // ID 7 : x,y [0.01 cm], phi [1e-4 rad] (6 byte, trước 12)
+ struct __attribute__((packed)) PaintWire { int16_t x, y; };        // ID 5 : điểm vẽ [0.01 cm] (4 byte, trước 16)
+@@ -686,6 +686,8 @@
+ struct { double now=0, previous=0, delta=0; } velTime;
+ 
+ static uint32_t gLastCmdMs = 0;
++static uint32_t gLastVwMs  = 0;
++static const uint32_t VW_WATCHDOG_MS = 300; // Watchdog an toàn 300ms cho lệnh (v,w) từ PC
+ static float    gFiltVR = 0, gFiltVL = 0;
+ static uint32_t gLastEncMicros = 0;
+@@ -839,9 +841,11 @@
+             // Gói không bật chế độ chạy nào (PAINT, ENDPAINT, ENCODER, CAMERA, STARTCAM, CTRL...):
+             // trước đây gói nào cũng gọi doStop() nên ENDPAINT/CAMERA/STARTCAM xóa sạch điểm vẽ -> Draw không chạy được.
+             // Giờ chỉ dừng xe nếu đang chạy một quỹ đạo, TUYỆT ĐỐI không xóa điểm vẽ.
+             if (!gCmd.startCircle && !gCmd.startEight && !gCmd.startPaint) {
+-                if (gRunning) { doStop(); gVwActive = false; }
++                if (!gVwActive) {
++                    if (gRunning) { doStop(); }
++                    else          { motorsStop(); }
++                }
+                 else          { motorsStop(); }
+                 return;
+             }
+@@ -989,6 +993,24 @@
+                 }
+                 gLastCmdMs = millis();
+             }
+             break;
++        case 8: {
++            // Setpoint trực tiếp (v_cmd [cm/s], w_cmd [rad/s]) từ bộ điều khiển PC/RL
++            if (gCmd.stop) break;
++            VwPacket vw;
++            memcpy(&vw, gFrame.data, sizeof(vw));
++            if (isfinite(vw.v) && isfinite(vw.w)) {
++                gVw.v = constrain(vw.v, -V_CMD_MAX, V_CMD_MAX);
++                gVw.w = constrain(vw.w, -W_CMD_MAX, W_CMD_MAX);
++                if (!gVwActive) {
++                    gRightPid.reset(); gLeftPid.reset();
++                    velTime.previous = millis() / 1000.0;
++                    gLastEncMicros = 0;
++                }
++                gVwActive = true;
++                gRunning = true;
++                gLastVwMs = millis();
++                gLastCmdMs = gLastVwMs;
++            }
++            break;
++        }
+     }
+ }
+@@ -1042,13 +1064,24 @@
+     }
+ 
+     bool camReady = gCmd.useCam && gCmd.camStarted;
+-    if (gCmd.useCam && !camReady) {
++    if (!gVwActive && gCmd.useCam && !camReady) {
+         motorsStop();
+         vRightTraj = 0; vLeftTraj = 0;
+         return;
+     }
+ 
++    // Watchdog 300ms cho chế độ điều khiển từ xa (v_cmd, w_cmd)
++    if (gVwActive && (millis() - gLastVwMs > VW_WATCHDOG_MS)) {
++        gVw.v = 0.0f; gVw.w = 0.0f;
++        gVwActive = false;
++        gRunning = false;
++        motorsStop();
++        vRightTraj = 0; vLeftTraj = 0;
++        gFilteredV = 0; gFilteredW = 0;
++        return;
++    }
++
+     // Tự động ngắt an toàn nếu mất tín hiệu Camera/RF quá 500ms
+-    if (gCmd.useCam && gRunning && (millis() - gLastCmdMs > 500)) {
++    if (!gVwActive && gCmd.useCam && gRunning && (millis() - gLastCmdMs > 500)) {
+         motorsStop();
+         vRightTraj = 0; vLeftTraj = 0;
+@@ -1093,6 +1126,10 @@
+                 }
+             }
+         }
++        else if (gVwActive) {
++            v_cmd_raw = gVw.v;
++            w_cmd_raw = gVw.w;
++        }
+         else if (gCmd.startCircle || gCmd.startEight || gCmd.startPaint) {
+             if (drawMode) {
+                 if (gPaintTotal >= 2 && gPaintIdx >= gPaintTotal - 1) {
+@@ -1112,7 +1149,7 @@
+             }
+         }
+ 
+-        if ((bypassFilter || gCmd.useCam) && !gAligning) {
++        if ((bypassFilter || gCmd.useCam) && !gAligning && !gVwActive) {
+             gFilteredV = v_cmd_raw; gFilteredW = w_cmd_raw;
+         } else {
+             slewRateAndEMA(v_cmd_raw, w_cmd_raw, dt, gFilteredV, gFilteredW);
