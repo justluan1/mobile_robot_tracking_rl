@@ -427,7 +427,7 @@ def _find_latest_checkpoint(ckpt_dir: Path, min_steps: int, max_steps: int) -> O
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Curriculum PPO Trainer (30M->40M Hardening).")
-    parser.add_argument("--config", type=str, default=str(PROJECT_ROOT / "configs" / "train_tracking_rtx5070.yaml"))
+    parser.add_argument("--config", type=str, default=str(PROJECT_ROOT / "configs" / "train_tracking.yaml"))
     parser.add_argument("--stages", nargs="+", default=["stage_40_1", "stage_40_2"])
     parser.add_argument("--init-zip", type=str, default=None)
     parser.add_argument("--init-norm", type=str, default=None)
