@@ -237,7 +237,7 @@ If you use this codebase in your research, please cite:
   title  = {Mobile Robot Visual Servoing Tracking RL: Time-Warped MPCC Backstepping with Residual PPO and Predictive Cone CBF},
   author = {Mobile Robot Tracking RL Contributors},
   year   = {2026},
-  url    = {https://github.com/<your-org>/mobile_robot_tracking_rl}
+  url    = {https://github.com/justluan1/mobile_robot_tracking_rl}
 }
 ```
 
