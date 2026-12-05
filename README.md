@@ -95,8 +95,6 @@ flowchart LR
 
 ## 3. Benchmark Results
 
-![5-Tier Benchmark Report](assets/benchmark_sub1cm_74M_report.png)
-
 ### High-Speed `32 cm/s` Rollout (`CAM_DELAY = 40 ms`, `15 s`)
 | Trajectory | RL Policy (74M) RMSE / Max (cm) | RL Policy (70M) RMSE / Max (cm) | Kanayama RMSE / Max (cm) |
 | :--- | :---: | :---: | :---: |
