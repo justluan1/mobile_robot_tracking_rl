@@ -40,10 +40,14 @@ ENV/
 *.swp
 *.swo
 
-# Training logs & temporary outputs
+# Training logs, videos, archives & temporary outputs
 tb_logs*/
 logs/
-checkpoints/
+/checkpoints/
+archive_*/
+outputs/videos/
+*.mp4
+*.avi
 *.log
 *.tmp
 scratch/

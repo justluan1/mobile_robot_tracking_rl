@@ -30,16 +30,18 @@ def test_omega_46d_and_32d_obs_and_trajectory_bounds(traj_type: str) -> None:
         seed=7,
     )
     obs, info = env.reset()
-    assert obs.shape == (46,)
+    assert obs.shape == (52,)
+    assert env.get_actor_38_observation().shape == (38,)
     assert env.get_actor_32_observation().shape == (32,)
     assert env.get_legacy_26_observation().shape == (26,)
     assert np.all(np.isfinite(obs))
+    assert np.allclose(obs[:38], env.get_actor_38_observation())
     assert np.allclose(obs[:32], env.get_actor_32_observation())
     assert -1.001 <= obs[24] <= 1.001
     assert 0.0 <= obs[31] <= 3.001
     for _ in range(40):
         obs, rew, term, trunc, info = env.step(np.array([0.0, 0.0], dtype=np.float32))
-        assert obs.shape == (46,)
+        assert obs.shape == (52,)
         assert np.all(np.isfinite(obs))
         assert np.isfinite(rew)
         assert abs(info["x_ref"]) <= 0.381
@@ -148,7 +150,7 @@ def test_camera_blackout_arc_length_kf_and_resync() -> None:
         seed=101,
     )
     obs, _ = env.reset()
-    assert obs.shape == (46,)
+    assert obs.shape == (52,)
     blackout_count = 0
     max_missed = 0
     missed_after_recovery = None
@@ -467,7 +469,7 @@ def test_procedural_6_families_bounds_curvature_and_open_path(proc_type: str) ->
         seed=123,
     )
     obs, _ = env.reset(seed=123)
-    assert obs.shape == (46,)
+    assert obs.shape == (52,)
     assert np.all(np.isfinite(obs))
     for _ in range(40):
         obs, rew, term, _, _ = env.step(np.array([0.0, 0.0], dtype=np.float32))
@@ -513,10 +515,13 @@ def test_onnx_core_closed_loop_parity_zero() -> None:
 
     repo_root = Path(__file__).resolve().parent.parent
     onnx_p = repo_root / "models" / "tracking_policy.onnx"
-    zip_p = repo_root / "models" / "checkpoints" / "best_sub1cm_74M.zip"
-    norm_p = repo_root / "models" / "checkpoints" / "vec_normalize_74M.pkl"
+    zip_p = repo_root / "models" / "checkpoints" / "best_sub1cm_MM2M.zip"
+    norm_p = repo_root / "models" / "checkpoints" / "vec_normalize_MM2M.pkl"
+    if not (zip_p.exists() and norm_p.exists()):
+        zip_p = repo_root / "models" / "checkpoints" / "best_sub1cm_105M.zip"
+        norm_p = repo_root / "models" / "checkpoints" / "vec_normalize_105M.pkl"
     if not (onnx_p.exists() and zip_p.exists() and norm_p.exists()):
-        pytest.skip("74M checkpoint/ONNX not present")
+        pytest.skip("promoted checkpoint/ONNX not present")
 
     model = PPO.load(str(zip_p), device="cpu")
     dv = DummyVecEnv([
@@ -563,3 +568,61 @@ def test_onnx_core_closed_loop_parity_zero() -> None:
         assert abs(v_cm / 100.0 - infos[0]["v_cmd_ms"]) < 1e-4
         assert abs(w_rad - infos[0]["w_cmd_rads"]) < 2e-3
     vn.close()
+
+
+def test_wheel38_weight_surgery_and_onnx_parity(tmp_path: Path) -> None:
+    base_zip = Path(r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl\archive_88M\best_sub1cm_88M.zip")
+    base_norm = Path(r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl\archive_88M\vec_normalize_88M.pkl")
+    if not (base_zip.exists() and base_norm.exists()):
+        pytest.skip("archive_88M checkpoint not present")
+
+    import importlib
+    from scripts.curriculum_utils import build_warm_started_wheel38_ppo, load_46_vec_norm
+    from models.onnx_controller import OnnxTrackingController
+
+    export_mod = importlib.import_module("scripts.03_export_onnx")
+    export_actor_onnx = export_mod.export_actor_onnx
+
+    vec = VecNormalize(DummyVecEnv([lambda: MobileRobotTrackingEnv()]), training=True, norm_obs=True, norm_reward=True, clip_obs=10.0)
+    old_model = PPO.load(str(base_zip), device="cpu")
+    old_vec = load_46_vec_norm(base_norm)
+
+    w38 = build_warm_started_wheel38_ppo(
+        vec_env=vec, old_zip=base_zip, old_norm_pkl=base_norm,
+        learning_rate=4.0e-6, ent_coef=2e-5, device="cpu", seed=42,
+    )
+    assert w38.policy.mlp_extractor.policy_net[0].weight.shape == (256, 38)
+    assert w38.policy.mlp_extractor.value_net[0].weight.shape == (256, 52)
+    assert np.allclose(vec.obs_rms.mean[:32], old_vec.obs_rms.mean[:32])
+    assert np.allclose(vec.obs_rms.mean[38:52], old_vec.obs_rms.mean[32:46])
+
+    test_onnx = tmp_path / "wheel38_test.onnx"
+    max_diff, _ = export_actor_onnx(w38, vec, test_onnx)
+    assert max_diff < 1e-6
+
+    ctrl = OnnxTrackingController(test_onnx)
+    ctrl.reset()
+    vec.training = False
+    vec.norm_reward = False
+    obs = vec.reset()
+    env = vec.venv.envs[0]
+    for _ in range(25):
+        v_cm, w_rad = ctrl.step_from_akf_telemetry(
+            x_cm=env._akf_x * 100.0,
+            y_cm=env._akf_y * 100.0,
+            phi_deg=float(np.degrees(env._akf_th)),
+            vx_cms=env._akf_vx * 100.0,
+            vy_cms=env._akf_vy * 100.0,
+            w_rads=env._akf_w,
+            traj=env.traj,
+            t_sec=env._t_sec,
+            cam_stale=(env._missed_cam_frames > 0),
+        )
+        act, _ = w38.predict(obs, deterministic=True)
+        obs, _, dones, infos = vec.step(act)
+        if dones[0]:
+            break
+        assert abs(v_cm / 100.0 - infos[0]["v_cmd_ms"]) < 1e-4
+        assert abs(w_rad - infos[0]["w_cmd_rads"]) < 2e-3
+    vec.close()
+    old_vec.close()

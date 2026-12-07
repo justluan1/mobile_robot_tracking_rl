@@ -608,3 +608,113 @@ curriculum:
       w_jerk: 1.85
       fine_smooth_boost: 2.80
       fine_thresh_m: 0.009
+
+  stage_wheel_ff_95m:
+    name: stage_wheel_ff_95m_wheel_profile_95M
+    stage_tag: 95M
+    start_steps: 86750000
+    target_steps: 94750000      # +8.0M Wheel-FF + Spatial Residual RL
+    v_nom_range: [0.22, 0.36]
+    # 80% core (Circle 15%, Eight 30%, Butterfly 20%, Rounded_Rect 15%) + 20% procedural/rose3 (Rose3 7%, Clothoid 6%, Chicane 7%)
+    traj_weights: [0.15, 0.30, 0.07, 0.20, 0.15, 0.0, 0.0, 0.06, 0.07, 0.0, 0.0]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.05]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.06
+    save_freq: 1000000
+    eval_freq: 250000
+    actor_freeze_until: 87250000
+    actor_freeze_lr: 1.5e-5
+    freeze_old_obs_until: 87250000
+    focus_eight_bfly: true
+    lr_schedule: cosine
+    lr_start_steps: 87250000
+    lr_start: 4.0e-6
+    lr_end: 5.0e-7
+    ent_coef: 0.00002
+    clip_range: 0.10
+    target_kl: 0.010
+    use_sde: true
+    sde_sample_freq: 4
+    log_std_init: -5.75
+    use_lagrange: false
+    du_gate: 0.100
+    max_cte_gate: 2.30
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.018
+    cam_blackout_prob: 0.025
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 7.4
+      w_prec_pos: 6.0
+      w_prec_head: 2.0
+      w_cte: 5.4
+      w_theta: 1.9
+      w_smooth: 2.50
+      w_jerk: 1.85
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+      w_wheel_track: 2.0
+
+  stage_iter_1m:
+    name: stage_iter_1m_adaptive
+    stage_tag: ITER
+    start_steps: 101750000
+    target_steps: 103750000     # +2.0M Pointwise Minimax + Wheel-Graph Hard Anchor (from 105M R9_final)
+    v_nom_range: [0.20, 0.36]
+    # Circle 12%, Eight 32%, Rose3 7%, Butterfly 20%, Rect 14%, Clothoid 7%, Chicane 8%
+    traj_weights: [0.12, 0.32, 0.07, 0.20, 0.14, 0.0, 0.0, 0.07, 0.08, 0.0, 0.0]
+    slip_depth_range: [0.0, 0.12]
+    lat_slip_coeff_range: [0.0, 0.055]
+    motor_lag_range_s: [0.04, 0.10]
+    recovery_prob: 0.07
+    save_freq: 1000000
+    eval_freq: 250000
+    freeze_obs_rms: true
+    focus_eight_bfly: true
+    lr_schedule: cosine
+    lr_start: 2.2e-6
+    lr_end: 4.0e-7
+    ent_coef: 0.000010
+    clip_range: 0.06
+    target_kl: 0.008
+    use_sde: true
+    sde_sample_freq: 4
+    log_std_init: -5.82
+    use_lagrange: false
+    du_gate: 0.098
+    max_cte_gate: 1.75
+    cam_delay_range_s: [0.025, 0.065]
+    asym_gain_range: [-0.08, 0.08]
+    batt_factor_range: [0.85, 1.00]
+    rf_drop_range: [0.03, 0.08]
+    cam_drop_range: [0.02, 0.05]
+    ang_spike_prob: 0.018
+    cam_blackout_prob: 0.035
+    reward_weights:
+      w_macro: 1.5
+      w_meso: 2.8
+      w_micro: 8.8
+      w_prec_pos: 7.4
+      w_prec_head: 2.40
+      w_cte: 6.5
+      w_theta: 2.20
+      w_smooth: 3.00
+      w_jerk: 2.20
+      fine_smooth_boost: 2.80
+      fine_thresh_m: 0.009
+      w_du_pen: 10.5
+      w_jerk_pen: 30.0
+      w_wheel_track: 5.5
+      sigma_cte_m: 0.008
+      w_track_wide: 0.45
+      cte_hinge_m: 0.005
+      w_peak_lin: 36.0
+      w_peak_quad: 900.0
+      corner_cut_mult: 1.80
+      wheel_ec_floor: 0.85

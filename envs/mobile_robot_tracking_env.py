@@ -221,6 +221,62 @@ def build_tracking_32_actor_obs(
     return np.concatenate([base_24, int_feat, look_6, kap_feat], axis=0)
 
 
+def build_tracking_38_actor_obs(
+    x_obs: float,
+    y_obs: float,
+    theta_obs: float,
+    vx_obs: float,
+    vy_obs: float,
+    w_obs: float,
+    traj: ReferenceTrajectory,
+    t_sec: float,
+    prev_cmd_vw: Tuple[float, float],
+    integral_ey_m: float,
+    kappa_max: float,
+    wheel_vw_4: Tuple[float, float, float, float],
+    s_star: Optional[float] = None,
+    t_star: Optional[float] = None,
+    arena_half_size_m: float = ARENA_HALF_M,
+    v_cmd_max: float = V_CMD_MAX,
+    w_cmd_max: float = W_CMD_MAX,
+) -> np.ndarray:
+    """Construct 38-dim Actor observation: 32D Omega + 6D Wheel-Velocity Feedforward & errors."""
+    obs_32 = build_tracking_32_actor_obs(
+        x_obs=x_obs,
+        y_obs=y_obs,
+        theta_obs=theta_obs,
+        vx_obs=vx_obs,
+        vy_obs=vy_obs,
+        w_obs=w_obs,
+        traj=traj,
+        t_sec=t_sec,
+        prev_cmd_vw=prev_cmd_vw,
+        integral_ey_m=integral_ey_m,
+        kappa_max=kappa_max,
+        s_star=s_star,
+        t_star=t_star,
+        arena_half_size_m=arena_half_size_m,
+        v_cmd_max=v_cmd_max,
+        w_cmd_max=w_cmd_max,
+    )
+    v_obs_long = math.cos(theta_obs) * vx_obs + math.sin(theta_obs) * vy_obs
+    v_l_est = v_obs_long - 0.0855 * w_obs
+    v_r_est = v_obs_long + 0.0855 * w_obs
+    vl_c, vr_c, vl_n, vr_n = wheel_vw_4
+    wheel_6 = np.array(
+        [
+            float(np.clip(vl_c / v_cmd_max, -1.5, 1.5)),
+            float(np.clip(vr_c / v_cmd_max, -1.5, 1.5)),
+            float(np.clip(vl_n / v_cmd_max, -1.5, 1.5)),
+            float(np.clip(vr_n / v_cmd_max, -1.5, 1.5)),
+            float(np.clip((v_l_est - vl_c) / v_cmd_max, -2.0, 2.0)),
+            float(np.clip((v_r_est - vr_c) / v_cmd_max, -2.0, 2.0)),
+        ],
+        dtype=np.float32,
+    )
+    return np.concatenate([obs_32, wheel_6], axis=0)
+
+
 class _DiscreteWheelPlant:
     """Discrete 50 Hz wheel PID + 2nd-order DC motor transfer function from init_robot_params.m."""
 
@@ -412,7 +468,7 @@ class MobileRobotTrackingEnv(gym.Env):
 
         self._rng = np.random.default_rng(seed)
 
-        self.observation_space = spaces.Box(low=-10.0, high=10.0, shape=(46,), dtype=np.float32)
+        self.observation_space = spaces.Box(low=-10.0, high=10.0, shape=(52,), dtype=np.float32)
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
 
         self._right_motor = _DiscreteWheelPlant(
@@ -813,8 +869,42 @@ class MobileRobotTrackingEnv(gym.Env):
             w_cmd_max=self.W_CMD_MAX,
         )
 
+    def get_actor_38_observation(
+        self, s_star: Optional[float] = None, t_star: Optional[float] = None
+    ) -> np.ndarray:
+        """38D Actor observation: 32D Omega + 6D Wheel-Velocity Feedforward & errors."""
+        assert self.traj is not None
+        t_ref = self.core.t_ref
+        if s_star is None or t_star is None:
+            v_est = math.cos(self._akf_th) * self._akf_vx + math.sin(self._akf_th) * self._akf_vy
+            s_star, t_star, _, _, _, _, _, _ = self.core.project_spatial_tracked(
+                self.traj, self._akf_x, self._akf_y, t_ref,
+                cam_stale=(self._missed_cam_frames > 0), v_est=v_est, consume_resync=False,
+            )
+        kappa_max = multi_horizon_curvature(self.traj, t_ref, dt=self.dt_outer)
+        wheel_vw_4 = self.core.compute_wheel_velocity_profile(self.traj, t_ref, s_star, dt=self.dt_outer)
+        return build_tracking_38_actor_obs(
+            x_obs=self._akf_x,
+            y_obs=self._akf_y,
+            theta_obs=self._akf_th,
+            vx_obs=self._akf_vx,
+            vy_obs=self._akf_vy,
+            w_obs=self._akf_w,
+            traj=self.traj,
+            t_sec=t_ref,
+            prev_cmd_vw=(float(self._prev_cmd[0]), float(self._prev_cmd[1])),
+            integral_ey_m=self.core.integral_ey_m,
+            kappa_max=kappa_max,
+            wheel_vw_4=wheel_vw_4,
+            s_star=s_star,
+            t_star=t_star,
+            arena_half_size_m=self.ARENA_HALF,
+            v_cmd_max=self.V_CMD_MAX,
+            w_cmd_max=self.W_CMD_MAX,
+        )
+
     def get_observation(self) -> np.ndarray:
-        """46D Asymmetric Critic observation: [0..31] Actor 32D + [32..45] 14D privileged ground truth."""
+        """52D Asymmetric Critic observation: [0..37] Actor 38D + [38..51] 14D privileged ground truth."""
         assert self.traj is not None
         t_ref = self.core.t_ref
         v_est = math.cos(self._akf_th) * self._akf_vx + math.sin(self._akf_th) * self._akf_vy
@@ -822,7 +912,7 @@ class MobileRobotTrackingEnv(gym.Env):
             self.traj, self._akf_x, self._akf_y, t_ref,
             cam_stale=(self._missed_cam_frames > 0), v_est=v_est, consume_resync=True,
         )
-        obs_32 = self.get_actor_32_observation(s_star=s_akf, t_star=t_akf)
+        obs_38 = self.get_actor_38_observation(s_star=s_akf, t_star=t_akf)
 
         s_t, _, xr_t, yr_t, thr_t, _, _, _ = self.traj.project_spatial(
             self._x, self._y, t_hint=t_ref, s_prev=self._s_prev_true
@@ -855,7 +945,7 @@ class MobileRobotTrackingEnv(gym.Env):
             ],
             dtype=np.float32,
         )
-        return np.concatenate([obs_32, priv_14], axis=0)
+        return np.concatenate([obs_38, priv_14], axis=0)
 
     def get_legacy_26_observation(self) -> np.ndarray:
         """26-dim observation preserved for evaluating 40M baseline."""
@@ -1042,26 +1132,55 @@ class MobileRobotTrackingEnv(gym.Env):
         else:
             v_ref_safe, kappa_3pt = self.core.compute_governed_speed(vr_s, self.traj, s_true)
 
-        # Strict anti-inflation reward bounded in [-1.5, +1.0] (sub-5mm micro-polish)
+        # Strict anti-inflation reward bounded in [-1.5, +1.0] (sub-5mm micro-polish + optional pointwise minimax)
+        sigma_cte = float(self.rw.get("sigma_cte_m", 0.006))
+        w_track_wide = float(self.rw.get("w_track_wide", 0.0))
+        r_track_tight = math.exp(-((ec_true / sigma_cte) ** 2))
+        if w_track_wide > 0.0:
+            r_track_pos = (1.0 - w_track_wide) * r_track_tight + w_track_wide * math.exp(-((ec_true / 0.022) ** 2))
+        else:
+            r_track_pos = r_track_tight
         r_track = (
-            math.exp(-((ec_true / 0.006) ** 2))
+            r_track_pos
             * math.exp(-((head_err / 0.12) ** 2))
             * math.exp(-(((self._v_true - v_ref_safe) / 0.07) ** 2))
         )
-        ex_cte = max(0.0, abs_ec - 0.008)
-        r_peak_cte = -18.0 * ex_cte - 350.0 * (ex_cte * ex_cte)
+        cte_hinge_m = float(self.rw.get("cte_hinge_m", 0.008))
+        w_peak_lin = float(self.rw.get("w_peak_lin", 18.0))
+        w_peak_quad = float(self.rw.get("w_peak_quad", 350.0))
+        corner_cut_mult = float(self.rw.get("corner_cut_mult", 1.0))
+        ex_cte = max(0.0, abs_ec - cte_hinge_m)
+        is_corner_cut = (abs(kappa_3pt) > 6.0) and (ec_true * kappa_3pt < 0.0)
+        peak_scale = corner_cut_mult if is_corner_cut else 1.0
+        r_peak_cte = peak_scale * (-w_peak_lin * ex_cte - w_peak_quad * (ex_cte * ex_cte))
 
         g_kappa = 1.0 / (1.0 + 18.0 * abs(kappa_3pt))
         ex_du = max(0.0, du_norm - 0.035)
         ex_d2u = max(0.0, d2u_norm - 0.045)
-        r_smooth = -g_kappa * (8.0 * (ex_du * ex_du) + 24.0 * (ex_d2u * ex_d2u))
+        w_du_pen = float(self.rw.get("w_du_pen", 8.0))
+        w_jerk_pen = float(self.rw.get("w_jerk_pen", 24.0))
+        r_smooth = -g_kappa * (w_du_pen * (ex_du * ex_du) + w_jerk_pen * (ex_d2u * ex_d2u))
 
         r_cbf = -1.5 if self.core.last_cbf_active else 0.0
+
+        w_wheel_track = float(self.rw.get("w_wheel_track", 0.0))
+        wheel_ec_floor = float(self.rw.get("wheel_ec_floor", 0.0))
+        r_wheel = 0.0
+        if w_wheel_track > 0.0:
+            v_l_ref, v_r_ref, _, _ = self.core.compute_wheel_velocity_profile(self.traj, t_ref, s_akf, dt=self.dt_outer)
+            v_l_true = self._v_true - self.HALF_AXLE * self._w_true
+            v_r_true = self._v_true + self.HALF_AXLE * self._w_true
+            ec_gate = wheel_ec_floor + (1.0 - wheel_ec_floor) * math.exp(-((ec_true / 0.015) ** 2))
+            r_wheel = (
+                -w_wheel_track
+                * ec_gate
+                * ((v_l_true - v_l_ref) ** 2 + (v_r_true - v_r_ref) ** 2)
+            )
 
         max_coord = max(abs(self._x), abs(self._y))
         out_of_bounds = max_coord > (self.ARENA_HALF - 0.01)
 
-        reward = float(np.clip(r_track + r_peak_cte + r_smooth + r_cbf, -1.5, 1.0))
+        reward = float(np.clip(r_track + r_peak_cte + r_smooth + r_cbf + r_wheel, -1.5, 1.0))
         terminated = False
         if out_of_bounds:
             reward = -50.0

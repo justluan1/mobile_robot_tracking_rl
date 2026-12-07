@@ -20,6 +20,7 @@ import torch
 import yaml
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
+from stable_baselines3.common.utils import FloatSchedule
 from stable_baselines3.common.vec_env import DummyVecEnv, VecMonitor, VecNormalize
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -305,10 +306,10 @@ class ParetoScheduleAndEvalCallback(BaseCallback):
         max_std = m.get("max_cte_std_cm", m.get("max_cte_32_cm", 99.0))
         rmse_std = m.get("rmse_p_std_cm", m["rmse_p_32_cm"])
         if m["oob_count"] == 0.0 and m["mean_du_32"] <= du_gate and max_std <= max_cte_gate:
-            return (0, rmse_std + 0.5 * m["rmse_p_32_cm"] + 0.25 * max_std + 10.0 * m["mean_du_32"])
+            return (0, 0.7 * rmse_std + 0.4 * m["rmse_p_32_cm"] + 0.65 * max_std + 10.0 * m["mean_du_32"])
         if m["oob_count"] == 0.0:
-            return (1, rmse_std + 0.5 * m["rmse_p_32_cm"] + 0.35 * max_std + 25.0 * max(0.0, m["mean_du_32"] - du_gate))
-        return (2, rmse_std + 0.5 * m["rmse_p_32_cm"] + 0.35 * max_std + 50.0 * m["oob_count"])
+            return (1, 0.7 * rmse_std + 0.4 * m["rmse_p_32_cm"] + 0.65 * max_std + 25.0 * max(0.0, m["mean_du_32"] - du_gate))
+        return (2, 0.7 * rmse_std + 0.4 * m["rmse_p_32_cm"] + 0.65 * max_std + 50.0 * m["oob_count"])
 
     def _on_rollout_start(self) -> None:
         if self.alpha_bs_end_steps is not None and self.alpha_bs_end_steps > self.start_steps:
@@ -615,20 +616,33 @@ def main() -> None:
                 else:
                     vec_env.ret_rms = old_vn.ret_rms
                 dummy_prev.close()
+                if bool(st.get("freeze_obs_rms", False)):
+                    vec_env.training = False
+                    print(f"[{stage_key}] Froze 52D VecNormalize stats from {prev_norm.name} (norm_obs=True, training=False).")
+
+                custom_objs = {
+                    "learning_rate": init_lr,
+                    "ent_coef": float(st["ent_coef"]),
+                    "tensorboard_log": str(tb_dir),
+                }
+                if "clip_range" in st:
+                    custom_objs["clip_range"] = FloatSchedule(float(st["clip_range"]))
+                if "target_kl" in st:
+                    custom_objs["target_kl"] = float(st["target_kl"])
 
                 model = PPO.load(
                     str(prev_zip),
                     env=vec_env,
                     device=device,
-                    custom_objects={
-                        "learning_rate": init_lr,
-                        "ent_coef": float(st["ent_coef"]),
-                        "tensorboard_log": str(tb_dir),
-                    },
+                    custom_objects=custom_objs,
                 )
                 model.ent_coef = float(st["ent_coef"])
                 model.learning_rate = init_lr
                 model._setup_lr_schedule()
+                if "clip_range" in st:
+                    model.clip_range = FloatSchedule(float(st["clip_range"]))
+                if "target_kl" in st:
+                    model.target_kl = float(st["target_kl"])
                 if "log_std_init" in st and resumed_from is None and hasattr(model.policy, "log_std"):
                     with torch.no_grad():
                         model.policy.log_std.fill_(float(st["log_std_init"]))
