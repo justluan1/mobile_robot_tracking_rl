@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 
 import onnxruntime as ort
 
-from envs.mobile_robot_tracking_env import build_tracking_32_actor_obs
+from envs.mobile_robot_tracking_env import build_tracking_38_actor_obs
 from envs.trajectories import ReferenceTrajectory
 from models.physics_residual_core import (
     PhysicsResidualCore,
@@ -79,7 +79,8 @@ class OnnxTrackingController:
             s_star=None,
         )
 
-        raw_obs = build_tracking_32_actor_obs(
+        wheel_vw_4 = self.core.compute_wheel_velocity_profile(traj, t_ref, s_star, dt=self.core.dt_outer)
+        raw_obs = build_tracking_38_actor_obs(
             x_obs=x_m,
             y_obs=y_m,
             theta_obs=th_rad,
@@ -91,6 +92,7 @@ class OnnxTrackingController:
             prev_cmd_vw=self.core.prev_cmd,
             integral_ey_m=integral_ey_m,
             kappa_max=kappa_max,
+            wheel_vw_4=wheel_vw_4,
             s_star=s_star,
             t_star=t_star,
             arena_half_size_m=self.core.arena_half_m,

@@ -350,6 +350,40 @@ class PhysicsResidualCore:
         self.last_kappa_3pt = float(kappa_3pt)
         return self.last_v_ref_safe, self.last_kappa_3pt
 
+    def compute_wheel_velocity_profile(
+        self,
+        traj: ReferenceTrajectory,
+        t_sec: float,
+        s_star: float,
+        dt: Optional[float] = None,
+    ) -> Tuple[float, float, float, float]:
+        """Compute feasible (v_L_ref, v_R_ref) at t_sec and t_sec+dt from compute_governed_speed."""
+        dt_use = self.dt_outer if dt is None else float(dt)
+
+        if self.last_v_ref_safe > 0.0:
+            v_ff_cur = self.last_v_ref_safe
+        else:
+            _, _, _, vr_cur, _ = traj.query(t_sec + BS_DELAY_COMP_S)
+            k3_cur = traj.query_spatial_kappa_max(s_star, SPATIAL_LOOKAHEAD_DS)
+            v_ff_cur = min(float(vr_cur), math.sqrt(A_LAT_GOV / (abs(k3_cur) + 1e-4)))
+            v_ff_cur = max(0.06, v_ff_cur) if float(vr_cur) >= 0.06 else float(vr_cur)
+        kap_cur, _ = traj.query_differential(t_sec)
+        w_ff_cur = v_ff_cur * kap_cur
+        v_l_cur = v_ff_cur - HALF_AXLE_M * w_ff_cur
+        v_r_cur = v_ff_cur + HALF_AXLE_M * w_ff_cur
+
+        t_next = t_sec + dt_use
+        _, _, _, vr_next, _ = traj.query(t_next + BS_DELAY_COMP_S)
+        kap_next, _ = traj.query_differential(t_next)
+        s_next = s_star + max(0.0, v_ff_cur) * dt_use
+        k3_next = traj.query_spatial_kappa_max(s_next, SPATIAL_LOOKAHEAD_DS)
+        v_ff_next = min(float(vr_next), math.sqrt(A_LAT_GOV / (abs(k3_next) + 1e-4)))
+        v_ff_next = max(0.06, v_ff_next) if float(vr_next) >= 0.06 else float(vr_next)
+        w_ff_next = v_ff_next * kap_next
+        v_l_next = v_ff_next - HALF_AXLE_M * w_ff_next
+        v_r_next = v_ff_next + HALF_AXLE_M * w_ff_next
+        return float(v_l_cur), float(v_r_cur), float(v_l_next), float(v_r_next)
+
     def advance_time_ref(
         self, traj: ReferenceTrajectory, s_star: float, dt: Optional[float] = None
     ) -> float:
