@@ -4,31 +4,50 @@ import math
 from pathlib import Path
 from typing import Optional, Tuple
 
+import numpy as np
 import onnxruntime as ort
 
 from envs.mobile_robot_tracking_env import build_tracking_38_actor_obs
 from envs.trajectories import ReferenceTrajectory
+from models.parallel_enhancer import ParallelControlEnhancer, ParallelEnhancerConfig
 from models.physics_residual_core import (
     PhysicsResidualCore,
+    RESIDUAL_DV_MAX,
+    RESIDUAL_DW_MAX,
     W_CMD_MAX,
     integrate_arc_state,
-    multi_horizon_curvature,
 )
 
 
-class OnnxTrackingController:
-    """Fused MPCC Midpoint Backstepping + DOB + 32D ONNX Actor + Predictive Cone CBF (< 0.045 ms/step CPU)."""
+_DEFAULT_ENHANCER = object()
 
-    def __init__(self, onnx_path: str | Path) -> None:
+
+class OnnxTrackingController:
+    """Fused MPCC Midpoint Backstepping + DOB + 38D ONNX Actor + 4-Layer Enhancer + Predictive Cone CBF."""
+
+    def __init__(
+        self,
+        onnx_path: str | Path,
+        enhancer_config: Optional[ParallelEnhancerConfig] = _DEFAULT_ENHANCER,  # type: ignore[assignment]
+    ) -> None:
         self.onnx_path = Path(onnx_path)
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1
         self.sess = ort.InferenceSession(str(self.onnx_path), sess_options=opts, providers=["CPUExecutionProvider"])
         self.core = PhysicsResidualCore(alpha_bs=1.0)
+        if enhancer_config is _DEFAULT_ENHANCER:
+            cfg: Optional[ParallelEnhancerConfig] = ParallelEnhancerConfig()
+        else:
+            cfg = enhancer_config
+        self.enhancer: Optional[ParallelControlEnhancer] = (
+            ParallelControlEnhancer(cfg) if cfg is not None else None
+        )
         self._dr_pose: Optional[Tuple[float, float, float]] = None
 
     def reset(self) -> None:
         self.core.reset(alpha_bs=1.0)
+        if self.enhancer is not None:
+            self.enhancer.reset()
         self._dr_pose = None
 
     def step_from_akf_telemetry(
@@ -99,18 +118,44 @@ class OnnxTrackingController:
             w_cmd_max=W_CMD_MAX,
         )
         residual = self.sess.run(["residual_action"], {"raw_obs": raw_obs[None, :]})[0][0]
-        v_cmd_ms, w_cmd_rads = self.core.fuse_and_shield(
-            residual_act=residual,
-            x_obs=x_m,
-            y_obs=y_m,
-            theta_obs=th_rad,
-            v_obs_long=v_obs_long,
-            w_obs=w_eff,
-            traj=traj,
-            t_sec=t_ref,
-            dt=self.core.dt_outer,
-            s_star=s_star,
-        )
+        if self.enhancer is None:
+            v_cmd_ms, w_cmd_rads = self.core.fuse_and_shield(
+                residual_act=residual,
+                x_obs=x_m,
+                y_obs=y_m,
+                theta_obs=th_rad,
+                v_obs_long=v_obs_long,
+                w_obs=w_eff,
+                traj=traj,
+                t_sec=t_ref,
+                dt=self.core.dt_outer,
+                s_star=s_star,
+            )
+        else:
+            act = np.clip(np.asarray(residual, dtype=np.float64), -1.0, 1.0)
+            v_base, w_base, _ = self.core.compute_base_command(
+                x_m, y_m, th_rad, v_obs_long, w_eff, traj, t_ref, s_star=s_star
+            )
+            v_cand = v_base + RESIDUAL_DV_MAX * float(act[0])
+            w_cand = w_base + RESIDUAL_DW_MAX * float(act[1])
+            v_cand, w_cand = self.enhancer.process(
+                v_cand,
+                w_cand,
+                traj=traj,
+                s_star=s_star,
+                t_star=t_star,
+                x_obs=x_m,
+                y_obs=y_m,
+                theta_obs=th_rad,
+                w_obs=w_eff,
+                kappa_max=kappa_max,
+                dt=self.core.dt_outer,
+                cam_stale=cam_stale,
+            )
+            v_cmd_ms, w_cmd_rads = self.core.apply_cbf_safety_shield(
+                v_cand, w_cand, x_m, y_m, th_rad, dt=self.core.dt_outer
+            )
+            self.enhancer.record_executed_command(v_cmd_ms, w_cmd_rads)
         self.core.record_command(v_cmd_ms, w_cmd_rads)
         self.core.advance_time_ref(traj, s_star, dt=self.core.dt_outer)
         return v_cmd_ms * 100.0, w_cmd_rads
