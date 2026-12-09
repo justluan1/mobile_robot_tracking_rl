@@ -286,7 +286,7 @@ def test_onnx_deployment_controller_runs(tmp_path: Path) -> None:
     assert max_diff < 1e-5
     assert dt_ms < 0.08
 
-    ctrl = OnnxTrackingController(test_onnx)
+    ctrl = OnnxTrackingController(test_onnx, enhancer_config=None)
     ctrl.reset()
     env = MobileRobotTrackingEnv(fixed_scenario={"traj_type": "circle", "v_nom": 0.24, "init_pos_err_m": 0.01, "init_ang_err_rad": 0.05}, seed=99)
     env.reset()
@@ -545,7 +545,7 @@ def test_onnx_core_closed_loop_parity_zero() -> None:
     obs = vn.reset()
     env = dv.envs[0]
 
-    ctrl = OnnxTrackingController(onnx_p)
+    ctrl = OnnxTrackingController(onnx_p, enhancer_config=None)
     ctrl.reset()
     for _ in range(60):
         cam_stale = env._missed_cam_frames > 0
@@ -600,7 +600,7 @@ def test_wheel38_weight_surgery_and_onnx_parity(tmp_path: Path) -> None:
     max_diff, _ = export_actor_onnx(w38, vec, test_onnx)
     assert max_diff < 1e-6
 
-    ctrl = OnnxTrackingController(test_onnx)
+    ctrl = OnnxTrackingController(test_onnx, enhancer_config=None)
     ctrl.reset()
     vec.training = False
     vec.norm_reward = False
@@ -626,3 +626,134 @@ def test_wheel38_weight_surgery_and_onnx_parity(tmp_path: Path) -> None:
         assert abs(w_rad - infos[0]["w_cmd_rads"]) < 2e-3
     vec.close()
     old_vec.close()
+
+
+def test_parallel_enhancer_off_matches_vanilla_mm2m() -> None:
+    from models.onnx_controller import OnnxTrackingController
+    from models.parallel_enhancer import ParallelEnhancerConfig
+
+    onnx_path = Path("models/tracking_policy.onnx")
+    if not onnx_path.exists():
+        pytest.skip("models/tracking_policy.onnx not present")
+
+    sc = {
+        "traj_type": "eight",
+        "scale_x": 0.27,
+        "scale_y": 0.27,
+        "center_x": 0.0,
+        "center_y": 0.0,
+        "v_nom": 0.32,
+        "reverse": False,
+        "phase_offset": 0.0,
+        "slip_depth": 0.05,
+        "cam_delay_s": 0.04,
+        "load_kg": 0.4,
+        "deadzone_pwm": 4.0,
+        "rf_p_drop": 0.0,
+        "cam_p_drop": 0.0,
+        "motor_lag_s": 0.05,
+        "lat_slip_coeff": 0.02,
+        "init_pos_err_m": 0.0,
+        "init_ang_err_rad": 0.0,
+    }
+    env_a = MobileRobotTrackingEnv(fixed_scenario=sc, ang_spike_prob=0.0, seed=101)
+    env_b = MobileRobotTrackingEnv(fixed_scenario=sc, ang_spike_prob=0.0, seed=101)
+    env_a.reset()
+    env_b.reset()
+    ctrl_a = OnnxTrackingController(onnx_path, enhancer_config=None)
+    ctrl_b = OnnxTrackingController(
+        onnx_path,
+        enhancer_config=ParallelEnhancerConfig(
+            enable_ilc=False,
+            enable_gain_cal=False,
+            enable_adaptive_ema=False,
+            enable_anti_stiction=False,
+        ),
+    )
+    ctrl_a.reset()
+    ctrl_b.reset()
+    for _ in range(40):
+        va, wa = ctrl_a.step_from_akf_telemetry(
+            x_cm=env_a._akf_x * 100.0,
+            y_cm=env_a._akf_y * 100.0,
+            phi_deg=float(np.degrees(env_a._akf_th)),
+            vx_cms=env_a._akf_vx * 100.0,
+            vy_cms=env_a._akf_vy * 100.0,
+            w_rads=env_a._akf_w,
+            traj=env_a.traj,
+            t_sec=env_a._t_sec,
+            cam_stale=(env_a._missed_cam_frames > 0),
+        )
+        vb, wb = ctrl_b.step_from_akf_telemetry(
+            x_cm=env_b._akf_x * 100.0,
+            y_cm=env_b._akf_y * 100.0,
+            phi_deg=float(np.degrees(env_b._akf_th)),
+            vx_cms=env_b._akf_vx * 100.0,
+            vy_cms=env_b._akf_vy * 100.0,
+            w_rads=env_b._akf_w,
+            traj=env_b.traj,
+            t_sec=env_b._t_sec,
+            cam_stale=(env_b._missed_cam_frames > 0),
+        )
+        assert abs(va - vb) < 1e-6
+        assert abs(wa - wb) < 1e-6
+        _, _, ta, _, _ = env_a.step_vw(va / 100.0, wa)
+        _, _, tb, _, _ = env_b.step_vw(vb / 100.0, wb)
+        assert not ta and not tb
+    env_a.close()
+    env_b.close()
+
+
+def test_parallel_enhancer_all_4_layers_closed_loop_stability() -> None:
+    from models.onnx_controller import OnnxTrackingController
+    from models.parallel_enhancer import ParallelEnhancerConfig
+
+    onnx_path = Path("models/tracking_policy.onnx")
+    if not onnx_path.exists():
+        pytest.skip("models/tracking_policy.onnx not present")
+
+    sc = {
+        "traj_type": "eight",
+        "scale_x": 0.27,
+        "scale_y": 0.27,
+        "center_x": 0.0,
+        "center_y": 0.0,
+        "v_nom": 0.32,
+        "reverse": False,
+        "phase_offset": 0.0,
+        "slip_depth": 0.05,
+        "cam_delay_s": 0.04,
+        "load_kg": 0.4,
+        "deadzone_pwm": 4.0,
+        "rf_p_drop": 0.02,
+        "cam_p_drop": 0.02,
+        "motor_lag_s": 0.05,
+        "lat_slip_coeff": 0.04,
+        "init_pos_err_m": 0.0,
+        "init_ang_err_rad": 0.0,
+    }
+    env = MobileRobotTrackingEnv(fixed_scenario=sc, ang_spike_prob=0.0, seed=7)
+    env.reset()
+    ctrl = OnnxTrackingController(onnx_path, enhancer_config=ParallelEnhancerConfig())
+    ctrl.reset()
+    ctes = []
+    for _ in range(120):
+        v_cm, w_rad = ctrl.step_from_akf_telemetry(
+            x_cm=env._akf_x * 100.0,
+            y_cm=env._akf_y * 100.0,
+            phi_deg=float(np.degrees(env._akf_th)),
+            vx_cms=env._akf_vx * 100.0,
+            vy_cms=env._akf_vy * 100.0,
+            w_rads=env._akf_w,
+            traj=env.traj,
+            t_sec=env._t_sec,
+            cam_stale=(env._missed_cam_frames > 0),
+        )
+        assert math.isfinite(v_cm) and math.isfinite(w_rad)
+        _, _, term, _, info = env.step_vw(v_cm / 100.0, w_rad)
+        assert not term
+        ctes.append(info["cte_cm"])
+    assert ctrl.enhancer is not None
+    assert 0.75 <= ctrl.enhancer.steering_gain_hat <= 1.35
+    assert float(np.mean(ctes)) < 3.0
+    env.close()
