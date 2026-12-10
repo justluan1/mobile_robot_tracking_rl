@@ -1,5 +1,7 @@
 # Điều khiển Bám Quỹ đạo Robot Vi sai (`v3.0`)
 
+[![CI](https://github.com/justluan1/mobile_robot_tracking_rl/actions/workflows/ci.yml/badge.svg)](https://github.com/justluan1/mobile_robot_tracking_rl/actions/workflows/ci.yml)
+
 > Ngôn ngữ: [English](README.md) | **Tiếng Việt**
 
 Hệ thống bám quỹ đạo cho robot vi sai hai bánh (`R = 0.034 m`, `L = 0.171 m`) chạy trong sân `1.0 × 1.0 m` ở tần số vòng ngoài `20 Hz`. Phiên bản **`v3.0`** kết hợp policy PPO phần dư `38D` (`MM2M`, `52D` asymmetric critic khi huấn luyện) và nền vật lý phi tuyến (`Midpoint Backstepping`, feedforward $d\kappa/ds$, bộ quan sát nhiễu `DOB`, lá chắn `Predictive Cone CBF`) cùng **Bộ Nâng cấp Song song 4 Tầng (Zero-Training)** để chạy thực tế (Sim-to-Real) mà không cần train lại weights hay sửa phần cứng xe.

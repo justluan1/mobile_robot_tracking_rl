@@ -1,5 +1,7 @@
 # Mobile Robot Visual Servoing Tracking RL (`v3.0`)
 
+[![CI](https://github.com/justluan1/mobile_robot_tracking_rl/actions/workflows/ci.yml/badge.svg)](https://github.com/justluan1/mobile_robot_tracking_rl/actions/workflows/ci.yml)
+
 > Language: **English** | [Tiếng Việt](README_VI.md)
 
 Trajectory tracking controller for a two-wheel differential-drive mini-robot (`R = 0.034 m`, `L = 0.171 m`) operating in a `1.0 × 1.0 m` arena under `20 Hz` outer-loop visual servoing. **`v3.0`** pairs the `38D` `MM2M` residual PPO policy (`52D` asymmetric critic during training) and nonlinear physics baseline (Midpoint Backstepping, $d\kappa/ds$ feedforward, Delay-Matched DOB, Predictive Cone CBF) with a **zero-training 4-Layer Parallel Control Enhancer** designed for real-world Sim-to-Real deployment without modifying robot hardware or retraining RL weights.

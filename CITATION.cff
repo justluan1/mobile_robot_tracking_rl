@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software in your research or robotics project, please cite it as below."
+title: "Mobile Robot Visual Servoing Tracking RL (v3.0)"
+version: 3.0.0
+date-released: 2026-12-09
+license: MIT
+repository-code: "https://github.com/justluan1/mobile_robot_tracking_rl"
+authors:
+  - alias: "justluan1"
+keywords:
+  - reinforcement-learning
+  - residual-rl
+  - differential-drive
+  - control-barrier-function
+  - iterative-learning-control
+  - visual-servoing
+  - sim-to-real
