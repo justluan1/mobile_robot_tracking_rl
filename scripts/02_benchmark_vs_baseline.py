@@ -372,7 +372,7 @@ def plot_46m_report(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="5-tier benchmark for 46M Omega Safe Physics RL vs 40M & 5 baselines.")
-    parser.add_argument("--weights-dir", type=str, default=r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl")
+    parser.add_argument("--weights-dir", type=str, default=str(PROJECT_ROOT / "models" / "checkpoints"))
     args = parser.parse_args()
 
     wdir = Path(args.weights_dir)

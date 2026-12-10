@@ -1,8 +1,7 @@
-# Hardware & 3-Stage Curriculum PPO Config (2.5M -> 10.0M timesteps)
-# Workstation: Lenovo Legion R7000P | Ryzen 9 8945HX | RTX 5070 Laptop 8GB VRAM
+# 3-Stage Curriculum PPO Config (2.5M -> 10.0M timesteps)
 project_name: mobile_robot_tracking_rl
-output_root: D:/02_Projects/Control_RL/03_datasets_weights/mobile_robot_tracking_rl
-repo_models_dir: D:/02_Projects/Control_RL/02_projects/mobile_robot_tracking_rl/models
+output_root: ./outputs/weights
+repo_models_dir: ./models
 
 environment:
   arena_half_size_m: 0.50

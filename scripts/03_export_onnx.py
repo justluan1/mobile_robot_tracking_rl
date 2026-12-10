@@ -115,7 +115,7 @@ def export_actor_onnx(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export fused ONNX policy for Mobile_Robot_1 deployment.")
-    parser.add_argument("--weights-dir", type=str, default=r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl")
+    parser.add_argument("--weights-dir", type=str, default=str(PROJECT_ROOT / "models" / "checkpoints"))
     parser.add_argument("--repo-models-dir", type=str, default=str(PROJECT_ROOT / "models"))
     parser.add_argument("--tag", type=str, default="46M", help="Checkpoint tag suffix (e.g. 46M or 40M).")
     args = parser.parse_args()

@@ -219,7 +219,7 @@ def eval_single(
 
 
 def main() -> None:
-    w_dir = Path(r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl")
+    w_dir = PROJECT_ROOT / "models" / "checkpoints"
 
     dv74 = DummyVecEnv([lambda: MobileRobotTrackingEnv()])
     vn74 = VecNormalize.load(str(w_dir / "archive_74M" / "vec_normalize_74M.pkl"), dv74)

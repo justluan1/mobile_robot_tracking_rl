@@ -345,7 +345,7 @@ def render_2panel_video(
 
 
 def main() -> None:
-    w_dir = Path(r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl")
+    w_dir = PROJECT_ROOT / "models" / "checkpoints"
     out_dir = PROJECT_ROOT / "outputs" / "videos"
     out_dir.mkdir(parents=True, exist_ok=True)
 

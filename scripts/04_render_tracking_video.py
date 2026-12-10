@@ -285,7 +285,7 @@ def render_46m_video(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render 15s 2x2 comparison video: Safe_Physics_RL_46M Omega vs 40M vs Kanayama.")
-    parser.add_argument("--weights-dir", type=str, default=r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl")
+    parser.add_argument("--weights-dir", type=str, default=str(PROJECT_ROOT / "models" / "checkpoints"))
     parser.add_argument("--v-nom", type=float, default=0.32)
     parser.add_argument("--cam-delay", type=float, default=0.04)
     args = parser.parse_args()

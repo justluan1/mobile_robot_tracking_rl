@@ -2,7 +2,7 @@
 
 ## 1. Kết quả Kiểm toán Giao thức Hiện tại (`esp/`)
 
-Trong mã nguồn gốc tại `D:\02_Projects\Control_RL\04_References\Mobile_Robot_1\esp\`:
+Trong mã nguồn firmware gốc của `Mobile_Robot_1` (`esp/`):
 - **Tầng truyền Serial (`Master_RF1.ino` & `Master_WiFi.ino`):**
   - Cổng COM `115200 baud`, kết thúc dòng `\n`.
   - Hỗ trợ `STARTCIRCLE`, `STARTEIGHT`, `STARTPAINT`, `CAMERA`, `ENCODER`, `CTRL:1..4`, `xC:<x>,yC:<y>,pC:<phi>`, `r:...,v:...`, `GAIN:...`, `ADAPT:...`, `Xd:...,Yd:...`, `STOP`.
@@ -47,4 +47,4 @@ Trong mã nguồn gốc tại `D:\02_Projects\Control_RL\04_References\Mobile_Ro
 - [Slave_RF_vw.patch.diff](Slave_RF_vw.patch.diff) — Bản vá cho `esp/Slave_RF/Slave_RF.ino`.
 - [Slave_WiFi_vw.patch.diff](Slave_WiFi_vw.patch.diff) — Bản vá cho `esp/Slave_WiFi/Slave_WiFi.ino`.
 
-> **Lưu ý:** Không sửa trực tiếp các file trong `D:\02_Projects\Control_RL\04_References\Mobile_Robot_1`. Khi muốn nạp lên ESP32 thật, hãy sao chép thư mục `esp/` ra workspace triển khai và áp dụng các file `.diff` này.
+> **Lưu ý:** Khi muốn nạp lên ESP32 thật, hãy sao chép thư mục `esp/` gốc của `Mobile_Robot_1` ra workspace triển khai riêng và áp dụng các file `.diff` này.

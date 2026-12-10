@@ -168,7 +168,7 @@ def run_diagnostic(model: PPO, vec_norm: VecNormalize, weights_dir: Path, tag: s
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="240-episode Weakness & Failure Mode Diagnostic.")
-    parser.add_argument("--weights-dir", type=str, default=r"D:\02_Projects\Control_RL\03_datasets_weights\mobile_robot_tracking_rl")
+    parser.add_argument("--weights-dir", type=str, default=str(PROJECT_ROOT / "models" / "checkpoints"))
     parser.add_argument("--tag", type=str, default="70M")
     args = parser.parse_args()
 
