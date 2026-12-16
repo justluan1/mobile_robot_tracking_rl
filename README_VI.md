@@ -69,39 +69,20 @@ Chạy 900 bước vòng kín (`scripts/eval_mm2m_parallel_4layers.py`, `OOB = 0
 
 ## Hướng dẫn Sim-to-Real (Đưa lên Xe Robot Thật)
 
-Mô phỏng trong repo khớp đúng hàm truyền động cơ DC bậc 2 + vòng lặp **PID bánh xe 50 Hz** (`init_robot_params.m`: `R = 0.034 m`, `L = 0.171 m`) và đặc tính camera trên trần **30 Hz** (trễ ~40 ms, nhiễu ±4 mm, có thể mất khung tạm thời):
+Repo cung cấp trọn bộ tài liệu phần cứng, firmware và bộ chạy `20 Hz` cho mẫu `Mobile_Robot_1` (`R = 0.034 m`, `L = 0.171 m`, PID bánh xe `50 Hz` + camera `30 Hz`):
 
-1. **Firmware ESP32 (vòng trong `50 Hz`):**
-   - Không cần thay đổi cơ khí hay viết lại deadzone compensation. Chỉ cần ghép giao diện nhận lệnh `STARTVW` như hướng dẫn tại [firmware_patch/README_PATCH.md](firmware_patch/README_PATCH.md):
-     - Gói tin từ PC ở `20 Hz`: `STARTVW,<v_cmd_cms>,<w_cmd_rads>`
-     - Có `VW_WATCHDOG_MS = 300` (tự dừng bánh nếu mất kết nối PC) và `slewRateAndEMA` trước vòng PID 50 Hz.
-2. **Vòng điều khiển phía PC (`20 Hz`):**
-   - Đọc pose từ camera 30 Hz qua `AKF`, rồi gọi `OnnxTrackingController` mỗi `50 ms`:
-     ```python
-     from envs.trajectories import ReferenceTrajectory, TrajectorySpec
-     from models.onnx_controller import OnnxTrackingController
+- **CAD 3D, BOM & Sơ đồ chân ESP32:** [`hardware/BOM_AND_PINOUT.md`](hardware/BOM_AND_PINOUT.md) và 4 file `.STEP` trong [`hardware/cad/`](hardware/cad/).
+- **Firmware ESP32 sẵn sàng nạp:** [`firmware/`](firmware/) (`Master_RF1`, `Master_WiFi`, `Slave_RF`, `Slave_WiFi`) đã tích hợp sẵn `STARTVW`, `ID 8 VwPacket` và watchdog `300 ms` (xem thêm [`firmware_patch/README_PATCH.md`](firmware_patch/README_PATCH.md)).
+- **Camera `30 Hz` & Bộ chạy `20 Hz`:** [`deploy/camera_bridge.py`](deploy/camera_bridge.py) (`LensUndistort`, `ArenaHomography`, `AdaptiveKalman6D`) và [`deploy/run_sim2real.py`](deploy/run_sim2real.py) (`--dry-run`, `Serial`, hoặc `UDP`).
+- **Hướng dẫn lắp ráp & chạy từng bước:** [`docs/SIM2REAL_GUIDE.md`](docs/SIM2REAL_GUIDE.md).
 
-     # Mặc định v3.0 bật sẵn 4-Layer Parallel Enhancer
-     ctrl = OnnxTrackingController("models/tracking_policy.onnx")
-     ctrl.reset()
+```bash
+# Kiểm tra toàn bộ chuỗi triển khai 20 Hz offline (--dry-run)
+python deploy/run_sim2real.py --dry-run --traj rounded_rect --steps 300
 
-     traj = ReferenceTrajectory(
-         TrajectorySpec(traj_type="rounded_rect", scale_x=0.29, scale_y=0.29, v_nom=0.32, closed=True)
-     )
-
-     for step_idx in range(300):
-         v_cmd_cms, w_cmd_rads = ctrl.step_from_akf_telemetry(
-             x_cm=0.0, y_cm=0.0, phi_deg=0.0,
-             vx_cms=0.0, vy_cms=0.0, w_rads=0.0,
-             traj=traj, t_sec=step_idx * 0.05, cam_stale=False,
-         )
-         # Gửi f"STARTVW,{v_cmd_cms:.2f},{w_cmd_rads:.4f}\n" xuống ESP32
-     ```
-3. **Bật/Tắt nhanh khi chạy thực tế (`ParallelEnhancerConfig`):**
-   - **Quỹ đạo kín lặp vòng (`Circle`, `Butterfly`, `Rounded_Rect`, đường chạy cố định):** Giữ bật cả 4 tầng (`enable_ilc=True`).
-   - **Quỹ đạo hở / không lặp:** `SpatialILC` tự động bỏ qua khi `traj.spec.closed=False`.
-   - **Sàn trơn hoặc tải nặng:** Giữ `enable_gain_cal=True` (chỉ can thiệp khi độ hụt lực xoay thực tế > 12%).
-   - **Quay về thuần `v2.0` (`MM2M`):** Truyền `enhancer_config=None`.
+# Chạy trực tiếp trên xe qua USB Serial (COM3) hoặc Wi-Fi UDP
+python deploy/run_sim2real.py --transport serial --port COM3 --traj circle --duration 30
+```
 
 ## Hướng dẫn Cài đặt & Kiểm thử
 

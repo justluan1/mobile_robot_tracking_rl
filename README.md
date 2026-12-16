@@ -69,40 +69,20 @@ Evaluated under `v_nom = 0.32 m/s`, `cam_delay_s = 0.04 s`, `max_episode_steps =
 
 ## Sim-to-Real Deployment Guide (Real Mini-Robot Hardware)
 
-This repository models the exact discrete `50 Hz` wheel PID + 2nd-order DC motor transfer functions (`init_robot_params.m`: `R = 0.034 m`, `L = 0.171 m`) and `30 Hz` overhead camera pipeline (`40 ms` delay, `±4 mm` noise, temporary blackouts):
+This repository includes the complete hardware, firmware, and `20 Hz` deployment stack for `Mobile_Robot_1` (`R = 0.034 m`, `L = 0.171 m`, `50 Hz` ESP32 PID + `30 Hz` overhead camera):
 
-1. **ESP32 Firmware (`50 Hz` inner loop):**
-   - No mechanical or deadzone-compensation rewrite is required. Apply the lightweight `STARTVW` command interface described in [firmware_patch/README_PATCH.md](firmware_patch/README_PATCH.md):
-     - Serial/Wi-Fi packet at `20 Hz`: `STARTVW,<v_cmd_cms>,<w_cmd_rads>`
-     - Built-in `VW_WATCHDOG_MS = 300` (auto-stops wheels if PC link drops) and `slewRateAndEMA` before `50 Hz` wheel PID.
-2. **PC / Companion `20 Hz` Control Loop:**
-   - Feed `30 Hz` camera pose `(x_cm, y_cm, phi_deg)` into your `AKF` state estimator, then step `OnnxTrackingController` every `50 ms` (`20 Hz`):
-     ```python
-     from envs.trajectories import ReferenceTrajectory, TrajectorySpec
-     from models.onnx_controller import OnnxTrackingController
-     from models.parallel_enhancer import ParallelEnhancerConfig
+- **Mechanical CAD & BOM:** [`hardware/BOM_AND_PINOUT.md`](hardware/BOM_AND_PINOUT.md) and `.STEP` files in [`hardware/cad/`](hardware/cad/).
+- **Ready-to-Flash ESP32 Firmware:** [`firmware/`](firmware/) (`Master_RF1`, `Master_WiFi`, `Slave_RF`, `Slave_WiFi`) pre-patched with `STARTVW`, `ID 8 VwPacket`, and `VW_WATCHDOG_MS = 300` (see [`firmware_patch/README_PATCH.md`](firmware_patch/README_PATCH.md) for protocol details).
+- **Camera & `20 Hz` Runner:** [`deploy/camera_bridge.py`](deploy/camera_bridge.py) (`LensUndistort`, `ArenaHomography`, `AdaptiveKalman6D`) and [`deploy/run_sim2real.py`](deploy/run_sim2real.py) (`--dry-run`, `Serial`, or `UDP`).
+- **Step-by-Step Bring-Up Guide:** [`docs/SIM2REAL_GUIDE.md`](docs/SIM2REAL_GUIDE.md).
 
-     # v3.0 default: 4-Layer Parallel Enhancer enabled
-     ctrl = OnnxTrackingController("models/tracking_policy.onnx")
-     ctrl.reset()
+```bash
+# Verify full 20 Hz deployment stack offline (--dry-run)
+python deploy/run_sim2real.py --dry-run --traj rounded_rect --steps 300
 
-     traj = ReferenceTrajectory(
-         TrajectorySpec(traj_type="rounded_rect", scale_x=0.29, scale_y=0.29, v_nom=0.32, closed=True)
-     )
-
-     for step_idx in range(300):
-         v_cmd_cms, w_cmd_rads = ctrl.step_from_akf_telemetry(
-             x_cm=0.0, y_cm=0.0, phi_deg=0.0,
-             vx_cms=0.0, vy_cms=0.0, w_rads=0.0,
-             traj=traj, t_sec=step_idx * 0.05, cam_stale=False,
-         )
-         # Send f"STARTVW,{v_cmd_cms:.2f},{w_cmd_rads:.4f}\n" to ESP32
-     ```
-3. **Field Tuning Switches (`ParallelEnhancerConfig`):**
-   - **Repeating closed paths** (`Circle`, `Butterfly`, `Rounded_Rect`, fixed AGV loops): Keep all 4 layers ON (`enable_ilc=True`).
-   - **One-off / open paths:** `SpatialILC` automatically skips non-closed trajectories (`traj.spec.closed=False`).
-   - **Very slippery tile / heavy payload:** Keep `enable_gain_cal=True` (kicks in smoothly once yaw mismatch exceeds `12%`).
-   - **Revert to pure `v2.0` (`MM2M`):** Pass `enhancer_config=None`.
+# Run live on ESP32 via USB Serial (COM3) or Wi-Fi UDP
+python deploy/run_sim2real.py --transport serial --port COM3 --traj circle --duration 30
+```
 
 ## Directory Structure
 

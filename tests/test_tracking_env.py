@@ -757,3 +757,32 @@ def test_parallel_enhancer_all_4_layers_closed_loop_stability() -> None:
     assert 0.75 <= ctrl.enhancer.steering_gain_hat <= 1.35
     assert float(np.mean(ctes)) < 3.0
     env.close()
+
+
+def test_sim2real_protocol_akf_and_dry_run(tmp_path: Path) -> None:
+    from deploy.camera_bridge import AdaptiveKalman6D
+    from deploy.run_sim2real import format_vw_command, parse_pose_packet, run_dry_run_episode
+
+    assert format_vw_command(120.0, -9.0) == "v:50.00,w:-3.0000\n"
+    pkt = parse_pose_packet('{"x_cm": 12.5, "y_cm": -4.0, "phi_deg": 45.0, "quality": 0.9}')
+    assert pkt is not None and abs(pkt["x_cm"] - 12.5) < 1e-6
+    pkt_csv = parse_pose_packet("12.5, -4.0, 45.0")
+    assert pkt_csv is not None and abs(pkt_csv["phi_deg"] - 45.0) < 1e-6
+
+    akf = AdaptiveKalman6D(dt=1.0 / 30.0)
+    for k in range(10):
+        akf.update(float(k) * 0.5, 0.0, 0.0, quality=1.0)
+    x_cm, y_cm, phi_deg, vx_cms, _, _ = akf.get_akf_telemetry()
+    assert math.isfinite(x_cm) and math.isfinite(y_cm) and math.isfinite(phi_deg)
+    assert vx_cms > 0.0
+
+    onnx_path = Path("models/tracking_policy.onnx")
+    if not onnx_path.exists():
+        pytest.skip("models/tracking_policy.onnx not present")
+
+    log_csv = tmp_path / "dry_run.csv"
+    res = run_dry_run_episode(onnx_path=onnx_path, traj_type="circle", steps=80, log_csv=log_csv)
+    assert res["started"] and res["stopped"]
+    assert not res["oob"]
+    assert res["cte_rmse_cm"] < 2.0
+    assert log_csv.exists()
