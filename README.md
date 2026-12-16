@@ -91,7 +91,8 @@ This repository includes the complete hardware, firmware, and `20 Hz` deployment
 - **Mechanical CAD & BOM:** [`hardware/BOM_AND_PINOUT.md`](hardware/BOM_AND_PINOUT.md) and `.STEP` files in [`hardware/cad/`](hardware/cad/).
 - **Ready-to-Flash ESP32 Firmware:** [`firmware/`](firmware/) (`Master_RF1`, `Master_WiFi`, `Slave_RF`, `Slave_WiFi`) pre-patched with `STARTVW`, `ID 8 VwPacket`, and `VW_WATCHDOG_MS = 300` (see [`firmware_patch/README_PATCH.md`](firmware_patch/README_PATCH.md) for protocol details).
 - **Camera & `20 Hz` Runner:** [`deploy/camera_bridge.py`](deploy/camera_bridge.py) (`LensUndistort`, `ArenaHomography`, `AdaptiveKalman6D`) and [`deploy/run_sim2real.py`](deploy/run_sim2real.py) (`--dry-run`, `Serial`, or `UDP`).
-- **Step-by-Step Bring-Up Guide:** [`docs/SIM2REAL_GUIDE.md`](docs/SIM2REAL_GUIDE.md).
+- **Step-by-Step Bring-Up Guide:** [`docs/SIM2REAL_GUIDE.md`](docs/SIM2REAL_GUIDE.md) and [`docs/CONTROL_THEORY.md`](docs/CONTROL_THEORY.md).
+- **Real Hardware Test Video:** [VisionBot Test 1 — Real-World Arena Validation (YouTube)](https://www.youtube.com/watch?v=KUKsDp1LQ6E).
 
 ```bash
 # Verify full 20 Hz deployment stack offline (--dry-run)
@@ -105,14 +106,23 @@ python deploy/run_sim2real.py --transport serial --port COM3 --traj circle --dur
 
 ```text
 mobile_robot_tracking_rl/
+├── .github/workflows/      # Multi-OS CI (lint, hygiene, pytest matrix, ONNX & dry-run smoke)
 ├── assets/                 # 2x2 15s v3.0 demo GIF
 ├── configs/                # Curriculum & fine-tuning config (train_tracking.yaml)
 ├── controllers/            # Classical baselines (NMPC, Backstepping, SMC, PID)
+├── deploy/                 # 30 Hz camera/AKF bridge (camera_bridge.py) & 20 Hz runner (run_sim2real.py)
+├── docs/                   # Sim-to-Real bring-up guide & control theory / CBF proofs
 ├── envs/                   # Gym environment, AKF, analytical & procedural trajectories
-├── firmware_patch/         # ESP32 50 Hz PID STARTVW interface notes
+├── firmware/               # Ready-to-flash ESP32 sketches (Master/Slave RF & Wi-Fi w/ STARTVW)
+├── firmware_patch/         # Patch diffs and STARTVW protocol documentation
+├── hardware/               # CAD (.STEP) files, BOM, and ESP32 GPIO pinout
 ├── models/                 # Physics core, 4-layer enhancer, ONNX controller, tracking_policy.onnx, checkpoints/
-├── scripts/                # Training, benchmarks, ONNX export, unseen eval, video/GIF renderers
-└── tests/                  # pytest suite (env, CBF, 4-layer enhancer, weight surgery, ONNX parity)
+├── scripts/                # Training, NMPC/ablation benchmarks, ONNX export, video/GIF renderers
+├── tests/                  # pytest suite (env, CBF, 4-layer enhancer, Sim-to-Real dry-run, ONNX parity)
+├── Dockerfile              # Reproducible headless container for tests and dry-run
+├── CITATION.cff            # Citation metadata
+├── pyproject.toml          # Package & pytest configuration
+└── requirements.txt        # Python dependencies
 ```
 
 ## Setup and Commands
@@ -130,6 +140,9 @@ python scripts/eval_mm2m_parallel_4layers.py
 
 # Render 2x2 15s README demo GIF
 python scripts/render_v3_demo_gif.py
+
+# Or run tests inside Docker
+docker build -t mobile-robot-tracking-rl . && docker run --rm mobile-robot-tracking-rl
 ```
 
 ## License

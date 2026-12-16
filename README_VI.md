@@ -91,7 +91,8 @@ Repo cung cấp trọn bộ tài liệu phần cứng, firmware và bộ chạy 
 - **CAD 3D, BOM & Sơ đồ chân ESP32:** [`hardware/BOM_AND_PINOUT.md`](hardware/BOM_AND_PINOUT.md) và 4 file `.STEP` trong [`hardware/cad/`](hardware/cad/).
 - **Firmware ESP32 sẵn sàng nạp:** [`firmware/`](firmware/) (`Master_RF1`, `Master_WiFi`, `Slave_RF`, `Slave_WiFi`) đã tích hợp sẵn `STARTVW`, `ID 8 VwPacket` và watchdog `300 ms` (xem thêm [`firmware_patch/README_PATCH.md`](firmware_patch/README_PATCH.md)).
 - **Camera `30 Hz` & Bộ chạy `20 Hz`:** [`deploy/camera_bridge.py`](deploy/camera_bridge.py) (`LensUndistort`, `ArenaHomography`, `AdaptiveKalman6D`) và [`deploy/run_sim2real.py`](deploy/run_sim2real.py) (`--dry-run`, `Serial`, hoặc `UDP`).
-- **Hướng dẫn lắp ráp & chạy từng bước:** [`docs/SIM2REAL_GUIDE.md`](docs/SIM2REAL_GUIDE.md).
+- **Hướng dẫn lắp ráp & chạy từng bước:** [`docs/SIM2REAL_GUIDE.md`](docs/SIM2REAL_GUIDE.md) và [`docs/CONTROL_THEORY.md`](docs/CONTROL_THEORY.md).
+- **Video kiểm chứng trên xe thật:** [VisionBot Test 1 — Chạy thực tế trên sân (YouTube)](https://www.youtube.com/watch?v=KUKsDp1LQ6E).
 
 ```bash
 # Kiểm tra toàn bộ chuỗi triển khai 20 Hz offline (--dry-run)
@@ -99,6 +100,29 @@ python deploy/run_sim2real.py --dry-run --traj rounded_rect --steps 300
 
 # Chạy trực tiếp trên xe qua USB Serial (COM3) hoặc Wi-Fi UDP
 python deploy/run_sim2real.py --transport serial --port COM3 --traj circle --duration 30
+```
+
+## Cấu trúc Thư mục
+
+```text
+mobile_robot_tracking_rl/
+├── .github/workflows/      # CI đa hệ điều hành (lint, hygiene, pytest matrix, ONNX & dry-run smoke)
+├── assets/                 # Ảnh GIF demo 2x2 15s phiên bản v3.0
+├── configs/                # Cấu hình huấn luyện & tinh chỉnh (train_tracking.yaml)
+├── controllers/            # Các bộ điều khiển kinh điển (NMPC, Backstepping, SMC, PID)
+├── deploy/                 # Cầu nối camera/AKF 30 Hz & bộ chạy thực tế 20 Hz (run_sim2real.py)
+├── docs/                   # Hướng dẫn Sim-to-Real & cơ sở lý thuyết điều khiển / CBF
+├── envs/                   # Môi trường Gym, AKF, bộ sinh quỹ đạo
+├── firmware/               # Code ESP32 sẵn sàng nạp (Master/Slave RF & Wi-Fi đã vá STARTVW)
+├── firmware_patch/         # Các file diff và tài liệu giao thức STARTVW
+├── hardware/               # File CAD 3D (.STEP), BOM linh kiện & sơ đồ chân ESP32
+├── models/                 # Physics core, 4-layer enhancer, ONNX controller, tracking_policy.onnx
+├── scripts/                # Script train, benchmark NMPC/ablation, xuất ONNX, render video/GIF
+├── tests/                  # Bộ kiểm thử pytest (env, CBF, 4-layer, Sim-to-Real dry-run, ONNX parity)
+├── Dockerfile              # Môi trường Docker đồng nhất cho kiểm thử & dry-run
+├── CITATION.cff            # Thông tin trích dẫn chuẩn
+├── pyproject.toml          # Cấu hình gói & pytest
+└── requirements.txt        # Thư viện Python cần thiết
 ```
 
 ## Hướng dẫn Cài đặt & Kiểm thử
@@ -116,6 +140,9 @@ python scripts/eval_mm2m_parallel_4layers.py
 
 # Render ảnh GIF demo 2x2 15s cho README
 python scripts/render_v3_demo_gif.py
+
+# Hoặc chạy kiểm thử trong Docker
+docker build -t mobile-robot-tracking-rl . && docker run --rm mobile-robot-tracking-rl
 ```
 
 ## Giấy phép
