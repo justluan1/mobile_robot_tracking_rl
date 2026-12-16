@@ -29,7 +29,7 @@ jobs:
 
       - name: Check no local machine paths leaked
         run: |
-          if grep -rnE "D:\\\\|C:\\\\|Users\\\\Lenovo|04_References" README.md README_VI.md docs/ hardware/ firmware/ deploy/ models/ envs/ configs/; then
+          if git grep -I -nE "D:\\\\|C:\\\\|Users\\\\Lenovo|04_References" -- README.md README_VI.md docs/ hardware/ firmware/ deploy/ models/ envs/ configs/; then
             echo "Found hardcoded local machine path!"
             exit 1
           fi
