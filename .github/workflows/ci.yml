@@ -7,8 +7,41 @@ on:
     branches: ["main"]
 
 jobs:
-  test:
+  lint-and-hygiene:
+    name: Lint & Repo Hygiene
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff
+        run: python -m pip install --upgrade pip && pip install ruff
+
+      - name: Bytecode compile check
+        run: python -m compileall -q envs models controllers deploy scripts tests
+
+      - name: Ruff static analysis (critical bugs & undefined names)
+        run: ruff check envs models controllers deploy tests --select E9,F63,F7,F82
+
+      - name: Check no local machine paths leaked
+        run: |
+          if grep -rnE "D:\\\\|C:\\\\|Users\\\\Lenovo|04_References" README.md README_VI.md docs/ hardware/ firmware/ deploy/ models/ envs/ configs/; then
+            echo "Found hardcoded local machine path!"
+            exit 1
+          fi
+
+  test-matrix:
+    name: Test Suite (${{ matrix.os }})
+    needs: lint-and-hygiene
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -25,3 +58,41 @@ jobs:
 
       - name: Run pytest suite
         run: pytest tests/test_tracking_env.py -q
+
+  sim2real-onnx-smoke:
+    name: ONNX & Sim-to-Real Dry-Run Smoke
+    needs: lint-and-hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify ONNX Runtime 38D inference
+        run: |
+          python -c "
+          import numpy as np, onnxruntime as ort
+          sess = ort.InferenceSession('models/tracking_policy.onnx', providers=['CPUExecutionProvider'])
+          out = sess.run(['residual_action'], {'raw_obs': np.zeros((1, 38), dtype=np.float32)})[0]
+          assert out.shape == (1, 2) and np.all(np.isfinite(out)), f'Unexpected output: {out}'
+          print('ONNX 38D smoke OK:', out)
+          "
+
+      - name: Run 20 Hz Sim-to-Real dry-run
+        run: python deploy/run_sim2real.py --dry-run --traj rounded_rect --steps 150 --log-csv outputs/ci_dry_run.csv
+
+      - name: Upload dry-run telemetry artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim2real-dry-run-log
+          path: outputs/ci_dry_run.csv
+          retention-days: 7
