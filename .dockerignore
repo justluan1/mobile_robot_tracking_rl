@@ -1,0 +1,10 @@
+.git/
+__pycache__/
+*.pyc
+.pytest_cache/
+outputs/
+models/onnx_milestones/
+models/tracking_policy_*.onnx
+models/checkpoints/v3*
+models/checkpoints/v74m*
+models/checkpoints/init_*

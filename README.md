@@ -40,20 +40,37 @@ flowchart LR
     CBF --> ESP["ESP32 50 Hz Wheel PID<br/>(STARTVW: v_cmd, ω_cmd)"]
 ```
 
-## Benchmark Comparison (`Base Law` vs `MM2M v2.0` vs `v3.0`)
+## Benchmark Comparison (`Classical Baselines` vs `MM2M v2.0` vs `v3.0`)
 
-### 45s Realistic Floor & Deadzone Benchmark (`v_nom = 32 cm/s`, `lat_slip = 0.04`, `deadzone_pwm = 4.0`, `40 ms` delay)
+### 1. Classical Controllers vs `v3.0` (45s / 900 steps, `v_nom = 32 cm/s`, `lat_slip = 0.04`, `deadzone_pwm = 4.0`, `40 ms` delay)
 
-Evaluated over 900 closed-loop steps (`scripts/eval_mm2m_parallel_4layers.py`, `OOB = 0/6` for all controllers):
+Reproducible via `python scripts/eval_baselines_and_ablation.py` (all controllers evaluated under identical `AKF`, camera delay, packet drops, and `Predictive Cone CBF` shield):
 
-| Trajectory | Base Law RMSE (cm) | `MM2M` `v2.0` RMSE / Max (cm) | **`v3.0` (`MM2M + 4L`) RMSE / Max (cm)** | `v3.0` `P95` (cm) | `v3.0` `WheelRMSE` (cm/s) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `Circle` | `4.111` | `0.221` / `0.72` | **`0.211`** / **`0.53`** | `0.43` | `2.57` |
-| `Butterfly` | `3.261` | `0.492` / **`1.47`** | **`0.490`** / `1.49` | **`1.00`** | `17.57` |
-| `Rounded_Rect` | `7.322` | **`0.563`** / `2.18` | `0.598` / **`2.13`** | `1.26` | `9.58` |
-| `Eight` ($R_{\min} = 5.3\text{ cm}$) | `1.468` | `0.667` / `2.00` | **`0.647`** / **`1.95`** | **`1.61`** | `11.69` |
-| `Chicane_Slalom` | `3.807` | `1.355` / `3.73` | **`1.306`** / `3.73` | **`3.01`** | `9.29` |
-| `Spiral_Smooth` (`2×250 ms` Blackout + Spikes) | `2.187` | `0.428` / `1.02` | **`0.419`** / `1.02` | `0.79` | `8.22` |
+| Trajectory | `Kanayama` RMSE (Max) | `Backstepping` RMSE (Max) | `Adaptive SMC` RMSE (Max) | `NMPC` (`H=8`) RMSE (Max) | `Base Law` RMSE (Max) | `MM2M` `v2.0` RMSE (Max) | **`v3.0` (`MM2M+4L`) RMSE (Max)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Circle` | `7.387` (`16.59`) | `1.881` (`6.84`) | `3.469` (`9.09`) | `5.740` (`12.95`) | `4.111` (`9.67`) | `0.221` (`0.72`) | **`0.211`** (**`0.53`**) |
+| `Butterfly` | `5.257` (`17.38`) | `5.799` (`23.56`) | `11.654` (`24.99`) | `9.968` (`24.23`) | `3.261` (`11.30`) | `0.492` (**`1.47`**) | **`0.490`** (`1.49`) |
+| `Rounded_Rect` | `8.265` (`24.34`) | `9.198` (`24.86`) | `10.885` (`24.90`) | `8.936` (`24.84`) | `7.322` (`23.02`) | **`0.563`** (`2.18`) | `0.598` (**`2.13`**) |
+| `Eight` ($R_{\min}=5.3\text{ cm}$) | `6.720` (`17.79`) | `6.494` (`16.82`) | `9.448` (`24.92`) | `8.865` (`24.05`) | `1.468` (`5.07`) | `0.667` (`2.00`) | **`0.647`** (**`1.95`**) |
+| `Chicane` | `7.628` (`24.98`) | `12.715` (`29.58`) | `19.092` (`39.76`) | `15.814` (`36.11`, `oob=1`) | `3.807` (`12.22`) | `1.355` (`3.73`) | **`1.306`** (**`3.73`**) |
+| `Spiral_Stress` (`2×250 ms` Blackout) | `2.514` (`9.33`) | `0.925` (`1.83`) | `6.176` (`13.04`) | `7.603` (`17.10`) | `2.187` (`7.01`) | `0.428` (`1.02`) | **`0.419`** (**`1.02`**) |
+
+- **Compute Speed:** `v3.0` ONNX inference runs in **`0.0379 ms/step`** (`26.4 kHz`) — **~90× faster** than `NMPC` (`3.429 ms/step`) while achieving **10×–25× lower tracking RMSE** and `0/6 OOB` (`NMPC` hits `1/6 OOB` on `Chicane`).
+
+### 2. 4-Layer Enhancer Ablation Study (Nominal vs High-Slip Floor Stress)
+
+Each layer toggled independently on top of `MM2M v2.0` (`45s / 900 steps`, `OOB = 0` across all variants):
+
+| Trajectory (`lat_slip=0.04, dz=4.0`) | `v2.0` | `+ILC` | `+GainCal` | `+EMA` | `+AntiStic` | **`Full v3.0`** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Circle` | `0.221` (`0.72`) | `0.227` (`0.72`) | **`0.206`** (`0.54`) | `0.221` (`0.72`) | `0.221` (`0.72`) | `0.211` (**`0.53`**) |
+| `Butterfly` | `0.492` (`1.47`) | **`0.483`** (`1.46`) | `0.508` (`1.54`) | `0.492` (`1.47`) | `0.488` (`1.47`) | `0.490` (`1.49`) |
+| `Rounded_Rect` | `0.563` (`2.18`) | `0.596` (`2.29`) | `0.561` (`2.18`) | **`0.543`** (**`1.68`**) | `0.563` (`2.18`) | `0.598` (`2.13`) |
+| `Eight` | `0.667` (`2.00`) | `0.654` (`1.91`) | `0.659` (`2.05`) | `0.667` (`1.99`) | `0.667` (`2.00`) | **`0.647`** (`1.95`) |
+| `Chicane` | `1.355` (`3.73`) | **`1.305`** (`3.73`) | `1.353` (`3.73`) | `1.355` (`3.73`) | `1.355` (`3.73`) | `1.306` (`3.73`) |
+| `Spiral_Stress` | `0.428` (`1.02`) | `0.435` (`1.04`) | **`0.406`** (**`0.98`**) | `0.428` (`1.02`) | `0.428` (`1.02`) | `0.419` (`1.02`) |
+
+Under **High-Slip Floor Stress (`lat_slip = 0.18, dz = 5.0`)**, `OnlineSteeringGainCalibrator` (`+GainCal` / `Full v3.0`) reduces severe understeer on tight curves (`Eight`: `1.439 -> 1.351 cm`, `Butterfly`: `1.224 -> 1.194 cm`, `Spiral_Stress`: `1.652 -> 1.634 cm`) with `OOB = 0`. See [`docs/CONTROL_THEORY.md`](docs/CONTROL_THEORY.md) for closed-form CBF feasibility and time-scale separation details.
 
 ### Zero-Shot Generalization on 9 Unseen Trajectories (`MM2M` Base Policy)
 
